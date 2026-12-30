@@ -1,0 +1,97 @@
+name: build-iceland-macos
+
+# Build the UniXNU-iceland (OPD2513 / SM8850P, macOS 27.3 arm64e) kernel + payload
+# on GitHub Actions. The SoC common layer is not published upstream yet, so we
+# consume the community reconstruction (hzt2476141507/UniXNU-sm8850-common) whose
+# dtsi labels and patch series were built to satisfy UniXNU-iceland's feeds.toml
+# local-path reference ("../UniXNU-sm8850-common").
+#
+# Layout produced by the checkout step (siblings, exactly what feeds.toml expects):
+#   workspace/
+#     UniXNU/                     (framework, pinned by unixnu.lock via zhang's repo? no -
+#                                 UniXNU-iceland's feeds.toml pins it itself)
+#     UniXNU-iceland/             (device repo, feeds.toml -> local ../UniXNU-sm8850-common)
+#     UniXNU-sm8850-common/       (community reconstruction, hzt2476141507)
+
+on:
+  workflow_dispatch:
+    inputs:
+      device_ref:
+        description: "UniXNU-iceland ref (zhangxucheng018) to build"
+        default: "master"
+      soc_ref:
+        description: "UniXNU-sm8850-common ref (hzt2476141507)"
+        default: "main"
+      unixnu_ref:
+        description: "UniXNU framework ref"
+        default: "master"
+  push:
+    branches: [main]
+    paths: [".github/workflows/build-iceland.yml"]
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Install host toolchain
+        run: |
+          set -e
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang lld llvm git python3 python3-pip \
+            libssl-dev zlib1g-dev bc bison flex cpio unzip curl ca-certificates \
+            device-tree-compiler uuid-dev
+          python3 -m pip install --break-system-packages pyelftools
+
+      - name: Checkout UniXNU framework
+        run: |
+          git -c http.version=HTTP/1.1 clone --depth 1 \
+            "https://github.com/UniXNU/UniXNU" "$GITHUB_WORKSPACE/UniXNU"
+
+      - name: Checkout UniXNU-iceland device repo
+        run: |
+          REF="${{ inputs.device_ref || 'master' }}"
+          git -c http.version=HTTP/1.1 clone \
+            "https://github.com/zhangxucheng018/UniXNU-iceland" "$GITHUB_WORKSPACE/UniXNU-iceland"
+          git -C "$GITHUB_WORKSPACE/UniXNU-iceland" checkout "$REF"
+
+      - name: Checkout UniXNU-sm8850-common (community reconstruction)
+        run: |
+          REF="${{ inputs.soc_ref || 'main' }}"
+          git -c http.version=HTTP/1.1 clone \
+            "https://github.com/hzt2476141507/UniXNU-sm8850-common" "$GITHUB_WORKSPACE/UniXNU-sm8850-common"
+          git -C "$GITHUB_WORKSPACE/UniXNU-sm8850-common" checkout "$REF"
+          # feeds.toml references ../UniXNU-sm8850-common by local path: layout already matches.
+
+      - name: Probe build entrypoints
+        id: probe
+        run: |
+          set -x
+          cd "$GITHUB_WORKSPACE/UniXNU"
+          ls unixnu* 2>/dev/null || true
+          # Record what the framework actually exposes so failures here are visible in the log.
+          ./unixnu --help 2>&1 | head -40 || true
+
+      - name: Configure and fetch pinned sources
+        run: |
+          set -e
+          cd "$GITHUB_WORKSPACE/UniXNU"
+          ./unixnu defconfig iceland_macos_defconfig -D ../UniXNU-iceland
+          ./unixnu fetch
+
+      - name: Build kernel + payload
+        run: |
+          set -e
+          cd "$GITHUB_WORKSPACE/UniXNU"
+          ./unixnu build kernel --out "$GITHUB_WORKSPACE/out" || \
+          ./unixnu build package --out "$GITHUB_WORKSPACE/out"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: iceland-build
+          path: |
+            out/
+          if-no-files-found: warn
+          retention-days: 14
