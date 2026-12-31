@@ -282,6 +282,11 @@ jobs:
             bash tools/prepare.sh 2>&1 | tail -40
           '
           cd "$GITHUB_WORKSPACE/checkouts/UniXNU-sheng"
+          # The wrapper resolves llvm-nm/llvm-objcopy via `brew --prefix llvm`
+          # (macOS-only; Run 28 died on FileNotFoundError: 'brew'). Point it at
+          # the ubuntu llvm toolchain instead.
+          python3 "$GITHUB_WORKSPACE/self/ci-overrides/scripts/fix-ath12k-llvm-bin.py" \
+            "$GITHUB_WORKSPACE/checkouts/UniXNU-sheng"
           # Then compile through the sheng wrapper (re-runs fetch/prepare quietly,
           # but the tree is already correct and the steps are deterministic).
           PYTHONPATH="$GITHUB_WORKSPACE/checkouts/UniXNU/scripts" \
