@@ -124,6 +124,19 @@ jobs:
           export UNIXNU_LLVM_PATCH="$GITHUB_WORKSPACE/self/ci-overrides/toolchain/llvm-pad.patch"
           python3 "$GITHUB_WORKSPACE/self/ci-overrides/toolchain/redirect-llvm-patch.py" \
             "$GITHUB_WORKSPACE/UniXNU"
+          # The framework's linux_env() hardcodes the cross target arm64-apple-ios17.0 /
+          # SDK 17.0 of its own arm64 iOS-17 baseline. Iceland builds arm64e at iOS 27.0:
+          # make passes -arch arm64e -miphoneos-version-min=27.0, the clang wrapper prepends
+          # -target $DARWIN_TRIPLE, and the two disagree. The kernel build shrugs it off
+          # (BUILD_WERROR=0), but the archive builders replay clang's -MJ compile records
+          # with -Werror, where the canonicalized pair (-mios-version-min=27.0 vs
+          # --target=arm64e-apple-ios17.0.0) becomes fatal -Woverriding-option, and the
+          # 17.0 objects would fail kernel_target.check_object (expects 27.0). Make both
+          # env-overridable and align them with the os profile.
+          export UNIXNU_DARWIN_TRIPLE_OVERRIDE="arm64e-apple-ios27.0"
+          export UNIXNU_SDK_VERSION_OVERRIDE="27.0"
+          python3 "$GITHUB_WORKSPACE/self/ci-overrides/toolchain/fix-kernel-target-env.py" \
+            "$GITHUB_WORKSPACE/UniXNU"
           sudo -E ./scripts/linux/setup-toolchain.py
           ./unixnu defconfig iceland_macos_defconfig -D ../UniXNU-iceland
           ./unixnu fetch
