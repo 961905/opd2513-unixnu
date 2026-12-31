@@ -297,6 +297,11 @@ jobs:
           ls "$GITHUB_WORKSPACE/out/iceland/ath12k-wifi-macos27"/*.o | wc -l
           # build_wifi.py prefers this env var over its out.parents scan.
           export ICELAND_ATH12K_OBJS_DIR="$GITHUB_WORKSPACE/out/iceland/ath12k-wifi-macos27"
+          # The ath12k segment left cwd in UniXNU-sheng (Run 29: "./unixnu: No
+          # such file or directory", exit 127 — the driver lives in the
+          # UniXNU framework checkout, whose ../UniXNU-iceland relative path
+          # these -D flags assume). Return there.
+          cd "$GITHUB_WORKSPACE/checkouts/UniXNU"
           ./unixnu defconfig iceland_macos_defconfig -D ../UniXNU-iceland
           ./unixnu fetch
           ./unixnu tree -D ../UniXNU-iceland
