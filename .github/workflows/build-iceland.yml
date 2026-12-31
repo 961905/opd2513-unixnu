@@ -114,6 +114,38 @@ jobs:
           # Record what the framework actually exposes so failures here are visible in the log.
           ./unixnu --help 2>&1 | head -40 || true
 
+      # Runners are ephemeral: without caching, every run rebuilds the LLVM 58c46bae
+      # cross-clang from source (~1.5-2h of the run), win or lose. actions/cache saves in
+      # its post step, which runs even when the kernel build later fails — failed runs
+      # seed the cache too. Key covers the exact inputs that determine the toolchain
+      # (the llvm-pad patch applied to the pinned LLVM + the framework installer itself;
+      # bump v1 by hand if a restore ever yields a half-written component). On a hit,
+      # setup-toolchain.py still runs but every component has an existence check
+      # (llvm/cctools/mig/lzfse skip; only /usr/bin shims are recopied and iig relinks
+      # against the host libclang), so it settles in ~2 minutes instead of ~2 hours.
+      - name: Cache cross toolchain (LLVM source build)
+        uses: actions/cache@v4
+        with:
+          path: /opt/unixnu-linux
+          key: unixnu-toolchain-ubuntu2404-v1-${{ hashFiles('self/ci-overrides/toolchain/llvm-pad.patch', 'checkouts/UniXNU/scripts/linux/setup-toolchain.py') }}
+          restore-keys: |
+            unixnu-toolchain-ubuntu2404-v1-
+
+      # Fetched sources and IPSW members are pinned by the device/os profiles: a stale
+      # snapshot costs only the incremental `unixnu fetch` delta, so a constant key is
+      # safe (fetch/tree keep them current; out/feeds holds shallow sparse git checkouts,
+      # out/ipsw the downloaded IPSW members; kernel build artifacts live elsewhere in
+      # out/ and are deliberately NOT cached).
+      - name: Cache fetched sources and IPSW members
+        uses: actions/cache@v4
+        with:
+          path: |
+            out/feeds
+            out/ipsw
+          key: unixnu-sources-v1
+          restore-keys: |
+            unixnu-sources-v1
+
       - name: Configure, fetch and build kernel
         run: |
           set -e
