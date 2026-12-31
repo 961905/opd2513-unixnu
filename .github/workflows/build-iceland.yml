@@ -18,13 +18,13 @@ on:
     inputs:
       device_ref:
         description: "UniXNU-iceland ref (zhangxucheng018) to build"
-        default: "master"
+        default: "main"
       soc_ref:
         description: "UniXNU-sm8850-common ref (hzt2476141507)"
         default: "main"
       unixnu_ref:
         description: "UniXNU framework ref"
-        default: "master"
+        default: "main"
   push:
     branches: [main]
     paths: [".github/workflows/build-iceland.yml"]
@@ -51,7 +51,7 @@ jobs:
 
       - name: Checkout UniXNU-iceland device repo
         run: |
-          REF="${{ inputs.device_ref || 'master' }}"
+          REF="${{ inputs.device_ref || 'main' }}"
           git -c http.version=HTTP/1.1 clone \
             "https://github.com/zhangxucheng018/UniXNU-iceland" "$GITHUB_WORKSPACE/UniXNU-iceland"
           git -C "$GITHUB_WORKSPACE/UniXNU-iceland" checkout "$REF"
