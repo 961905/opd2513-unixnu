@@ -27,12 +27,21 @@ carries 7. Both fail against the new header exactly as observed:
 This script applies the same shape sheng's own package/WifiNet.cpp
 adopted for the new ABI: the scan callback accepts the success flag
 (ignored by the iceland handlers, which derive completion from driver
-state), and the event initializers pass nullptr for the two optional
-tail fields. Every other symbol the two translation units use was
-verified present and unchanged in the new nw_abi.h / nw_control.h
-(nw_wifi_status fields, nw_bss_info, NW_STA_*, NW_RES_*,
-NW_CONTROL_*, scan/bss/connect/power/m3 functions), so the patch is
-deliberately minimal.
+state), the event initializers pass nullptr for the two optional tail
+fields, and — Run 31 follow-ups, same drift two call sites deeper:
+
+  3. cached_scan_done() called on_scan_done() bare; sheng's WifiNet
+     posts the scan-done event inline instead (the cache-answer path
+     never consumed the success flag).
+  4. The names-behind-request carve-out anchored at 0x600, which the
+     new WifiScan.h channel constants (0x214 + 128*12 = 2068) now
+     exceed, hard-failing that static_assert; sheng anchors at 0x900
+     and iceland's Out union (10240 B) holds 0x900 + 408 with room.
+
+Compile-time dependencies of both translation units were swept against
+the new headers after each round: every SHENG_WIFI_* constant, every
+sheng_wifi_*/nw_* function and every nw_wifi_events/nw_bss_info/
+nw_wifi_status member resolves, so the patch stays minimal.
 """
 import sys
 from pathlib import Path
@@ -76,6 +85,34 @@ new_ge = ("const struct nw_wifi_events gEvents = { on_scan_done, on_connect_done
           "scan_cache_updated (ABI d08f67e) */ };")
 assert old_ge in s, "Net.cpp: gEvents initializer not found; layout changed?"
 s = s.replace(old_ge, new_ge, 1)
+
+# Run 31 follow-ups (the same ABI/header drift, two more call sites):
+#
+# 1. Net.cpp:276 — cached_scan_done is a thread_call handler that invoked
+#    on_scan_done() with no argument. sheng's own WifiNet.cpp dropped the
+#    call and posts the scan-done event inline (the handler fires when a
+#    cache-answered scan completes: nothing consumed the success flag).
+old_cached = ("void cached_scan_done(thread_call_param_t, thread_call_param_t) "
+              "{ on_scan_done(); }")
+new_cached = ("void cached_scan_done(thread_call_param_t, thread_call_param_t) "
+              "{ __atomic_store_n(&gScanning, 0u, __ATOMIC_RELEASE); gScanCursor = 0; "
+              "post_event(kEvScanDone, nullptr, 0); }")
+assert old_cached in s, "Net.cpp: cached_scan_done body not found; layout changed?"
+s = s.replace(old_cached, new_cached, 1)
+
+# 2. Net.cpp:753/755 — the names-behind-request carve-out moved when sheng's
+#    WifiScan.h grew its channel list (SHENG_WIFI_SCAN_MULTIPLE_CHANNELS is
+#    now 0x214, so channels+read entries = 2068 > the old 0x600 anchor, and
+#    the static_assert went from trivially true to hard-false). sheng's
+#    WifiNet.cpp anchors at 0x900; iceland's Out union is 10240 bytes, so the
+#    sheng values fit with room to spare (0x900 + 408 <= 10240).
+s = s.replace("static_assert(0x600 >= SHENG_WIFI_SCAN_MULTIPLE_CHANNELS",
+              "static_assert(0x900 >= SHENG_WIFI_SCAN_MULTIPLE_CHANNELS", 1)
+s = s.replace("0x600 + sizeof(sheng_wifi_scan_multiple) <= sizeof(Out)",
+              "0x900 + sizeof(sheng_wifi_scan_multiple) <= sizeof(Out)", 1)
+s = s.replace("reinterpret_cast<sheng_wifi_scan_multiple *>(out.raw + 0x600)",
+              "reinterpret_cast<sheng_wifi_scan_multiple *>(out.raw + 0x900)", 1)
+assert "0x600" not in s, "Net.cpp: a 0x600 anchor survived the ABI fix"
 net.write_text(s)
 
 print("package/wifi: nw_wifi_events ABI (sheng d08f67e) adapted: "
