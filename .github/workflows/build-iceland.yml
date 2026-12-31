@@ -256,15 +256,18 @@ jobs:
           # same order, but visible; rejected hunks land in out/**/*.rej and
           # ship with the iceland-build-logs artifact.
           ATH12K_MOD="$GITHUB_WORKSPACE/checkouts/UniXNU-sheng/drivers/Ath12kWifi"
-          # ath12k-dp-bank-profile-null.patch's second hunk carries 2 extra
-          # leading context lines beyond what GNU patch (ubuntu runner) can
-          # match at --fuzz=0, so it always rejects (Runs 24/26, "Hunk #2
-          # FAILED at 392" — a macOS BSD patch tolerates the wider context,
-          # which is why the same bytes apply locally). ci-overrides carries a
-          # regenerated version: same changes, GNU-diff-produced hunks that
-          # round-trip at fuzz=0 (verified byte-identical output).
+          # ath12k-dp-bank-profile-null.patch and ath12k-awdl-mgmt-rx-hook.patch
+          # carry context hunks GNU patch (ubuntu runner) cannot match at
+          # --fuzz=0, so they always reject (Runs 24/26 "Hunk #2 FAILED at 392",
+          # Run 27 "Hunk #1 FAILED at 7277" — a macOS BSD patch tolerates the
+          # wider context, which is why the same bytes apply on the author's
+          # Mac). ci-overrides carries regenerated versions: identical changes,
+          # GNU-diff-produced hunks that round-trip at fuzz=0 (all 19 chain
+          # patches verified 19/19 OK under GNU patch locally).
           cp "$GITHUB_WORKSPACE/self/ci-overrides/patches/ath12k-dp-bank-profile-null.patch" \
             "$ATH12K_MOD/tools/patches/ath12k-dp-bank-profile-null.patch"
+          cp "$GITHUB_WORKSPACE/self/ci-overrides/patches/ath12k-awdl-mgmt-rx-hook.patch" \
+            "$ATH12K_MOD/tools/patches/ath12k-awdl-mgmt-rx-hook.patch"
           # prepare.sh itself ends by invoking apply-ath12k-patches.py, so the
           # visible prepare run covers the whole patch chain; do NOT apply
           # separately (a second pass would reject against its own output).
