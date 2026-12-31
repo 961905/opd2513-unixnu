@@ -115,6 +115,15 @@ jobs:
              "$GITHUB_WORKSPACE/UniXNU-iceland/patches/xnu-12377/iceland-vm16k.patch"
           # xnu kernel step needs the framework's own toolchain (patched clang, cctools ld64,
           # mig/iig, unifdef, lzfse). Builds LLVM from source: heavy (~1-2h on ubuntu runner).
+          # The framework's llvm-xnu-builtin-type.patch clang rejects xnu-12377's 4-argument
+          # __ptrauth(...) (Apple "authenticates-null-values" extension, used by libkern/os/base.h
+          # OS_PTRAUTH_SIGNED_PTR_AUTH_NULL) -> bootstrap pass dies in sys/ucred.h. Swap in
+          # xin1104's llvm-pad.patch: same pinned LLVM 58c46bae, verified superset (all 9 shared
+          # files byte-identical to the builtin patch, adds 4-arg parse + authenticated-null
+          # codegen). setup-toolchain.py reads the patch path from UNIXNU_LLVM_PATCH.
+          export UNIXNU_LLVM_PATCH="$GITHUB_WORKSPACE/self/ci-overrides/toolchain/llvm-pad.patch"
+          python3 "$GITHUB_WORKSPACE/self/ci-overrides/toolchain/redirect-llvm-patch.py" \
+            "$GITHUB_WORKSPACE/UniXNU"
           sudo -E ./scripts/linux/setup-toolchain.py
           ./unixnu defconfig iceland_macos_defconfig -D ../UniXNU-iceland
           ./unixnu fetch
