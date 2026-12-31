@@ -99,6 +99,13 @@ jobs:
           # the chain), so the second application fails. Override with a no-op self-replacement hunk.
           cp "$GITHUB_WORKSPACE/self/ci-overrides/patches/iceland-wifi-association-event.patch" \
              "$GITHUB_WORKSPACE/UniXNU-iceland/patches/xnu-12377/iceland-wifi-association-event.patch"
+          # Adapted device-layer patch: zhang's iceland-ccidx-cache-info.patch overlaps with the os
+          # layer's arm64-ccidx-cache-info.patch on osfmk/arm/cpuid.c (framework version applied
+          # first rewrites the same regions). Our override drops the duplicated cpuid.c section and
+          # keeps zhang's extras: uint64 machine_read_ccsidr + machine_has_ccidx in
+          # cpuid_internal.h / machine_cpuid.c (the framework's geometry helper still compiles).
+          cp "$GITHUB_WORKSPACE/self/ci-overrides/patches/iceland-ccidx-cache-info.patch" \
+             "$GITHUB_WORKSPACE/UniXNU-iceland/patches/xnu-12377/iceland-ccidx-cache-info.patch"
           # xnu kernel step needs the framework's own toolchain (patched clang, cctools ld64,
           # mig/iig, unifdef, lzfse). Builds LLVM from source: heavy (~1-2h on ubuntu runner).
           sudo -E ./scripts/linux/setup-toolchain.py
