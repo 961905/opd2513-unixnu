@@ -302,6 +302,13 @@ jobs:
           # UniXNU framework checkout, whose ../UniXNU-iceland relative path
           # these -D flags assume). Return there.
           cd "$GITHUB_WORKSPACE/checkouts/UniXNU"
+          # sheng main bumped the Ath12kWifi ABI under UniXNU-iceland's
+          # package/wifi (scan_done gained an int, nw_wifi_events grew
+          # rx_packet_ex/scan_cache_updated); Run 30 died in archive-11
+          # compiling IcelandWifiRuntime.cpp:426. Adapt the device sources
+          # before ./unixnu stages them into the build tree.
+          python3 "$GITHUB_WORKSPACE/self/ci-overrides/scripts/fix-iceland-wifi-nwabi.py" \
+            "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland"
           ./unixnu defconfig iceland_macos_defconfig -D ../UniXNU-iceland
           ./unixnu fetch
           ./unixnu tree -D ../UniXNU-iceland
