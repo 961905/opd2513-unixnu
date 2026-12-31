@@ -248,10 +248,34 @@ jobs:
           # host-Mac dependency) and compiles through the same xcrun shim
           # setup-toolchain.py just installed. Same env trio the fork uses.
           mkdir -p "$GITHUB_WORKSPACE/out/iceland"
+          # Run the fetch/prepare/apply steps directly instead of through
+          # build-ath12k-wifi.py: that wrapper hardcodes stdout=DEVNULL on
+          # tools/prepare.sh, which silenced the patch(1) output and hid WHY
+          # ath12k-dp-bank-profile-null.patch rejected (Run 24 died in
+          # apply-ath12k-patches.py with no diagnostic). Same commands, in the
+          # same order, but visible; rejected hunks land in out/**/*.rej and
+          # ship with the iceland-build-logs artifact.
+          ATH12K_MOD="$GITHUB_WORKSPACE/checkouts/UniXNU-sheng/drivers/Ath12kWifi"
+          # prepare.sh itself ends by invoking apply-ath12k-patches.py, so the
+          # visible prepare run covers the whole patch chain; do NOT apply
+          # separately (a second pass would reject against its own output).
+          ATH12K_OUT="$GITHUB_WORKSPACE/out/ath12k-visible"
+          mkdir -p "$ATH12K_OUT"
+          cd "$ATH12K_MOD" && ATH12K_VISIBLE=1 bash -c '
+            set -o pipefail
+            python3 tools/fetch-sources.sh 2>&1 | tail -5
+            python3 tools/fetch-sources.py --check
+            # prepare.sh hardcodes DEVNULL on nothing itself; run it showing the
+            # apply-ath12k-patches.py tail (patch stdout + reject summary).
+            bash tools/prepare.sh 2>&1 | tail -40
+          '
+          cd "$GITHUB_WORKSPACE/checkouts/UniXNU-sheng"
+          # Then compile through the sheng wrapper (re-runs fetch/prepare quietly,
+          # but the tree is already correct and the steps are deterministic).
           PYTHONPATH="$GITHUB_WORKSPACE/checkouts/UniXNU/scripts" \
           UNIXNU_XNU_ARCH=arm64e UNIXNU_IOS_VERSION=27.0 \
-            python3 "$GITHUB_WORKSPACE/checkouts/UniXNU-sheng/scripts/build-ath12k-wifi.py" \
-            "$GITHUB_WORKSPACE/checkouts/UniXNU-sheng/drivers/Ath12kWifi" \
+            python3 scripts/build-ath12k-wifi.py \
+            "$ATH12K_MOD" \
             "$GITHUB_WORKSPACE/out/iceland/ath12k-wifi-macos27"
           ls "$GITHUB_WORKSPACE/out/iceland/ath12k-wifi-macos27"/*.o | wc -l
           # build_wifi.py prefers this env var over its out.parents scan.
@@ -282,5 +306,6 @@ jobs:
           name: iceland-build-logs
           path: |
             out/**/logs/*.log
+            checkouts/UniXNU-sheng/drivers/Ath12kWifi/out/**/*.rej
           if-no-files-found: ignore
           retention-days: 14
