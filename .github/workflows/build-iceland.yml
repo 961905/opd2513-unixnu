@@ -106,6 +106,13 @@ jobs:
           # cpuid_internal.h / machine_cpuid.c (the framework's geometry helper still compiles).
           cp "$GITHUB_WORKSPACE/self/ci-overrides/patches/iceland-ccidx-cache-info.patch" \
              "$GITHUB_WORKSPACE/UniXNU-iceland/patches/xnu-12377/iceland-ccidx-cache-info.patch"
+          # Adapted device-layer patch: zhang's iceland-vm16k.patch rewrites bsd/kern/ubc_subr.c
+          # cs_validate_hash (vp threading + timebase snapshot) — all of which the os layer's
+          # cshash-signed-text / -timebase-fixup patches already implement differently. Override
+          # replaces the ubc_subr section with a no-op self-replacement hunk; all other files
+          # (arm_init, pmap, commpage, mach_loader, vm_shared_region*, mockfs) keep zhang's hunks.
+          cp "$GITHUB_WORKSPACE/self/ci-overrides/patches/iceland-vm16k.patch" \
+             "$GITHUB_WORKSPACE/UniXNU-iceland/patches/xnu-12377/iceland-vm16k.patch"
           # xnu kernel step needs the framework's own toolchain (patched clang, cctools ld64,
           # mig/iig, unifdef, lzfse). Builds LLVM from source: heavy (~1-2h on ubuntu runner).
           sudo -E ./scripts/linux/setup-toolchain.py
