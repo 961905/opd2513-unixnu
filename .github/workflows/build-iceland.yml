@@ -69,6 +69,30 @@ jobs:
           git -C "$GITHUB_WORKSPACE/UniXNU-sm8850-common" checkout "$REF"
           # feeds.toml references ../UniXNU-sm8850-common by local path: layout already matches.
 
+      # zhang's device package scripts (build-iceland-legacy-display.py and its touch/usb/audio
+      # sub-builders) resolve companion sources as ws_root/checkouts/... where
+      # ws_root = <device>/package/../../ = $GITHUB_WORKSPACE. Expected there:
+      #   checkouts/UniXNU-sheng/drivers/ShengHidInput/NativeHidInput.cpp  (UniXNU-sheng's own
+      #     drivers/* are submodules -> --recursive)
+      #   checkouts/UniXNU-sheng/package/ShengAudioService.cpp (+ GeniI2c/QcomSmem/QcomGlink)
+      #   checkouts/UniXNU/drivers/QcomGeniSpi/GeniSpi.c                   (framework lists it
+      #     as a submodule pointing at UniXNU/QcomGeniSpi -> clone that repo directly)
+      #   inputs/touch-fw/FW_NT36536_HUAXING.img                           (OPD2513 vendor touch
+      #     firmware, NOT in any repo - extracted from the device's vendor partition; provided
+      #     out-of-band, see proprietary-files.txt in UniXNU-iceland)
+      - name: Checkout companion repos for device package scripts
+        run: |
+          set -e
+          mkdir -p "$GITHUB_WORKSPACE/checkouts/UniXNU/drivers" "$GITHUB_WORKSPACE/inputs/touch-fw"
+          git -c http.version=HTTP/1.1 clone --recursive \
+            "https://github.com/UniXNU/UniXNU-sheng" "$GITHUB_WORKSPACE/checkouts/UniXNU-sheng"
+          git -c http.version=HTTP/1.1 clone --depth 1 \
+            "https://github.com/UniXNU/QcomGeniSpi" \
+            "$GITHUB_WORKSPACE/checkouts/UniXNU/drivers/QcomGeniSpi"
+          ls "$GITHUB_WORKSPACE/checkouts/UniXNU-sheng/drivers/ShengHidInput/NativeHidInput.cpp"
+          ls "$GITHUB_WORKSPACE/checkouts/UniXNU-sheng/package/ShengAudioService.cpp"
+          ls "$GITHUB_WORKSPACE/checkouts/UniXNU/drivers/QcomGeniSpi/GeniSpi.c"
+
       - name: Probe build entrypoints
         id: probe
         run: |
