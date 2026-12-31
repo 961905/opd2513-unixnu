@@ -83,12 +83,19 @@ jobs:
       #     961905/opd2513-firmware using the FW_REPO_TOKEN secret; pulled from
       #     /odm/firmware/tp/25926/ on the device, see proprietary-files.txt in UniXNU-iceland.
       #     The build strips a 0x50-byte "FwUp" header and embeds the rest.)
+      #   inputs/headers/IOGraphicsTypes.h                                (vendored from the same
+      #     private firmware repo, headers/IOGraphicsTypes.h. The staged hidsystem headers
+      #     #include <IOKit/graphics/IOGraphicsTypes.h> (IOHIDTypes.h:41, IOHIDShared.h:39);
+      #     zhang's build_touch.py copies it from his local MacOSX26.1.sdk, which doesn't
+      #     exist on ubuntu runners -> fatal include error -> invalid decls -> the
+      #     +assertions cross clang aborts in ASTRecordLayoutBuilder (Runs 17-20).
+      #     The fixer below stages it into the touch include dir.)
       - name: Checkout companion repos for device package scripts
         env:
           FW_REPO_TOKEN: ${{ secrets.FW_REPO_TOKEN }}
         run: |
           set -e
-          mkdir -p "$GITHUB_WORKSPACE/checkouts/UniXNU/drivers" "$GITHUB_WORKSPACE/inputs/touch-fw"
+          mkdir -p "$GITHUB_WORKSPACE/checkouts/UniXNU/drivers" "$GITHUB_WORKSPACE/inputs/touch-fw" "$GITHUB_WORKSPACE/inputs/headers"
           git -c http.version=HTTP/1.1 clone --recursive \
             "https://github.com/UniXNU/UniXNU-sheng" "$GITHUB_WORKSPACE/checkouts/UniXNU-sheng"
           git -c http.version=HTTP/1.1 clone --depth 1 \
@@ -102,8 +109,10 @@ jobs:
             /tmp/opd2513-firmware
           cp /tmp/opd2513-firmware/tp/25926/FW_NT36536_HUAXING.img \
              "$GITHUB_WORKSPACE/inputs/touch-fw/FW_NT36536_HUAXING.img"
+          cp /tmp/opd2513-firmware/headers/IOGraphicsTypes.h \
+             "$GITHUB_WORKSPACE/inputs/headers/IOGraphicsTypes.h"
           rm -rf /tmp/opd2513-firmware
-          ls -la "$GITHUB_WORKSPACE/inputs/touch-fw/"
+          ls -la "$GITHUB_WORKSPACE/inputs/touch-fw/" "$GITHUB_WORKSPACE/inputs/headers/"
 
       - name: Probe build entrypoints
         id: probe
@@ -205,6 +214,14 @@ jobs:
           export UNIXNU_SDK_VERSION_OVERRIDE="27.0"
           python3 "$GITHUB_WORKSPACE/self/ci-overrides/toolchain/fix-kernel-target-env.py" \
             "$GITHUB_WORKSPACE/checkouts/UniXNU"
+          # build_touch.py stages IOHIDFamily hidsystem headers whose
+          # <IOKit/graphics/IOGraphicsTypes.h> include is satisfied only from
+          # zhang's local MacOSX26.1.sdk (absent on ubuntu runners) — without a
+          # substitute the include fails and the +assertions cross clang later
+          # aborts on the resulting invalid decls (Runs 17-20). Fall back to the
+          # vendored copy staged by the checkout step at inputs/headers/.
+          python3 "$GITHUB_WORKSPACE/self/ci-overrides/builders/vendor-graphics-header.py" \
+            "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland"
           # The device builder's run() keeps only res.stdout[-5000:] of a failed
           # command's output; the ~8KB echoed clang command line eats that budget, so
           # when the cross clang crashes on NativeHidInput.cpp the assertion message
