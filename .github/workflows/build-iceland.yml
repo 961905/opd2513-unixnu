@@ -84,8 +84,8 @@ jobs:
         run: |
           set -e
           cd "$GITHUB_WORKSPACE/UniXNU"
-          ./unixnu build kernel --out "$GITHUB_WORKSPACE/out" || \
-          ./unixnu build package --out "$GITHUB_WORKSPACE/out"
+          ./unixnu build kernel -D ../UniXNU-iceland --out "$GITHUB_WORKSPACE/out" || \
+          ./unixnu build package -D ../UniXNU-iceland --out "$GITHUB_WORKSPACE/out"
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
