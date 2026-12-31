@@ -12,11 +12,17 @@ ASTRecordLayoutBuilder ("Cannot get layout of invalid decl!") — Runs 17-20 all
 died there while the log tail looked like a compiler bug.
 
 Fix: point the header lookup at the vendored copy from our private firmware
-repo (staged by the workflow at <workspace>/inputs/headers/IOGraphicsTypes.h),
-keeping zhang's SDK path as the first choice. The header itself only includes
-<IOKit/IOTypes.h> and <IOKit/IOKitKeys.h>, both present in the fakeroot
-Kernel.framework headers already on the -idirafter path, so nothing else is
-missing.
+repo (staged by the workflow at <workspace>/inputs/headers/IOGraphicsTypes.h,
+reached via the same ws_root = pkg.parents[2] anchor build_touch.py already
+uses for checkouts/ and inputs/touch-fw/), keeping zhang's SDK path as the
+first choice. The header itself only includes <IOKit/IOTypes.h> and
+<IOKit/IOKitKeys.h>, both present in the fakeroot Kernel.framework headers
+already on the -idirafter path, so nothing else is missing.
+
+Run 21 lesson: the first version of this fixer used Path.home() instead of
+ws_root; on the runner Path.home() is /home/runner, the header is not there,
+the fallback silently missed again, and the run died at the exact same
+include. The fallback anchor must be ws_root.
 """
 import sys
 from pathlib import Path
@@ -32,7 +38,10 @@ new = """    gfx_hdr = macos_sdk_kernel_hdr / 'IOKit/graphics/IOGraphicsTypes.h'
     if not gfx_hdr.is_file():
         # CI fallback: header vendored from the private firmware repo and staged
         # by the workflow at <workspace>/inputs/headers/ (no local MacOSX SDK).
-        gfx_hdr = Path.home() / 'inputs/headers/IOGraphicsTypes.h'
+        # ws_root = pkg.parents[2] is the workspace root, same anchor this file
+        # already uses for checkouts/ and inputs/touch-fw/.
+        gfx_hdr = ws_root / 'inputs/headers/IOGraphicsTypes.h'
+        require(gfx_hdr.is_file(), f'Missing vendored IOGraphicsTypes.h at {gfx_hdr}')
     if gfx_hdr.is_file():"""
 
 if old not in s:
