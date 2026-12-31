@@ -78,10 +78,13 @@ jobs:
       #   checkouts/UniXNU/drivers/QcomGeniSpi/GeniSpi.c                   (framework lists it
       #     as a submodule pointing at UniXNU/QcomGeniSpi -> clone that repo directly)
       #   inputs/touch-fw/FW_NT36536_HUAXING.img                           (OPD2513 vendor touch
-      #     firmware, NOT in any repo - injected via the TOUCH_FW_B64 secret, base64 of the
-      #     image pulled from /odm/firmware/tp/25926/ on the device; see proprietary-files.txt
-      #     in UniXNU-iceland. The build strips a 0x50-byte "FwUp" header and embeds the rest.)
+      #     firmware, NOT in any public repo - fetched from the private firmware repo
+      #     961905/opd2513-firmware using the FW_REPO_TOKEN secret; pulled from
+      #     /odm/firmware/tp/25926/ on the device, see proprietary-files.txt in UniXNU-iceland.
+      #     The build strips a 0x50-byte "FwUp" header and embeds the rest.)
       - name: Checkout companion repos for device package scripts
+        env:
+          FW_REPO_TOKEN: ${{ secrets.FW_REPO_TOKEN }}
         run: |
           set -e
           mkdir -p "$GITHUB_WORKSPACE/checkouts/UniXNU/drivers" "$GITHUB_WORKSPACE/inputs/touch-fw"
@@ -93,10 +96,13 @@ jobs:
           ls "$GITHUB_WORKSPACE/checkouts/UniXNU-sheng/drivers/ShengHidInput/NativeHidInput.cpp"
           ls "$GITHUB_WORKSPACE/checkouts/UniXNU-sheng/package/ShengAudioService.cpp"
           ls "$GITHUB_WORKSPACE/checkouts/UniXNU/drivers/QcomGeniSpi/GeniSpi.c"
-          if [ -n "${{ secrets.TOUCH_FW_B64 }}" ]; then
-            base64 -d <<< "${{ secrets.TOUCH_FW_B64 }}" > "$GITHUB_WORKSPACE/inputs/touch-fw/FW_NT36536_HUAXING.img"
-          fi
-          ls -la "$GITHUB_WORKSPACE/inputs/touch-fw/" || true
+          git -c http.version=HTTP/1.1 clone --depth 1 \
+            "https://x-access-token:${FW_REPO_TOKEN}@github.com/961905/opd2513-firmware" \
+            /tmp/opd2513-firmware
+          cp /tmp/opd2513-firmware/tp/25926/FW_NT36536_HUAXING.img \
+             "$GITHUB_WORKSPACE/inputs/touch-fw/FW_NT36536_HUAXING.img"
+          rm -rf /tmp/opd2513-firmware
+          ls -la "$GITHUB_WORKSPACE/inputs/touch-fw/"
 
       - name: Probe build entrypoints
         id: probe
