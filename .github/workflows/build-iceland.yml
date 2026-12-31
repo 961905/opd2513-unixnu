@@ -47,14 +47,14 @@ jobs:
       - name: Checkout UniXNU framework
         run: |
           git -c http.version=HTTP/1.1 clone --depth 1 \
-            "https://github.com/UniXNU/UniXNU" "$GITHUB_WORKSPACE/UniXNU"
+            "https://github.com/UniXNU/UniXNU" "$GITHUB_WORKSPACE/checkouts/UniXNU"
 
       - name: Checkout UniXNU-iceland device repo
         run: |
           REF="${{ inputs.device_ref || 'main' }}"
           git -c http.version=HTTP/1.1 clone \
-            "https://github.com/zhangxucheng018/UniXNU-iceland" "$GITHUB_WORKSPACE/UniXNU-iceland"
-          git -C "$GITHUB_WORKSPACE/UniXNU-iceland" checkout "$REF"
+            "https://github.com/zhangxucheng018/UniXNU-iceland" "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland"
+          git -C "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland" checkout "$REF"
 
       - name: Checkout CI overrides repo (self) for adapted patches
         uses: actions/checkout@v4
@@ -65,13 +65,14 @@ jobs:
         run: |
           REF="${{ inputs.soc_ref || 'main' }}"
           git -c http.version=HTTP/1.1 clone \
-            "https://github.com/hzt2476141507/UniXNU-sm8850-common" "$GITHUB_WORKSPACE/UniXNU-sm8850-common"
-          git -C "$GITHUB_WORKSPACE/UniXNU-sm8850-common" checkout "$REF"
+            "https://github.com/hzt2476141507/UniXNU-sm8850-common" "$GITHUB_WORKSPACE/checkouts/UniXNU-sm8850-common"
+          git -C "$GITHUB_WORKSPACE/checkouts/UniXNU-sm8850-common" checkout "$REF"
           # feeds.toml references ../UniXNU-sm8850-common by local path: layout already matches.
 
       # zhang's device package scripts (build-iceland-legacy-display.py and its touch/usb/audio
       # sub-builders) resolve companion sources as ws_root/checkouts/... where
-      # ws_root = <device>/package/../../ = $GITHUB_WORKSPACE. Expected there:
+      # ws_root = <device>/package/parents[2]: with the device repo at
+#     $GITHUB_WORKSPACE/checkouts/UniXNU-iceland this is $GITHUB_WORKSPACE. Expected there:
       #   checkouts/UniXNU-sheng/drivers/ShengHidInput/NativeHidInput.cpp  (UniXNU-sheng's own
       #     drivers/* are submodules -> --recursive)
       #   checkouts/UniXNU-sheng/package/ShengAudioService.cpp (+ GeniI2c/QcomSmem/QcomGlink)
@@ -108,7 +109,7 @@ jobs:
         id: probe
         run: |
           set -x
-          cd "$GITHUB_WORKSPACE/UniXNU"
+          cd "$GITHUB_WORKSPACE/checkouts/UniXNU"
           ls unixnu* 2>/dev/null || true
           # Record what the framework actually exposes so failures here are visible in the log.
           ./unixnu --help 2>&1 | head -40 || true
@@ -116,38 +117,38 @@ jobs:
       - name: Configure, fetch and build kernel
         run: |
           set -e
-          cd "$GITHUB_WORKSPACE/UniXNU"
+          cd "$GITHUB_WORKSPACE/checkouts/UniXNU"
           export UNIXNU_OUT="$GITHUB_WORKSPACE/out"
           # Adapted device-layer patch: zhang's iceland-4k-39bit-va.patch conflicts with the
           # arch layer's arm64-bcm2837-16k-option.patch (both edit pmap_bootstrap pt_attr).
           # Our override merges the 16K option into the 4K kernel pt_attr selection.
           cp "$GITHUB_WORKSPACE/self/ci-overrides/patches/iceland-4k-39bit-va.patch" \
-             "$GITHUB_WORKSPACE/UniXNU-iceland/patches/xnu-12377/iceland-4k-39bit-va.patch"
+             "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland/patches/xnu-12377/iceland-4k-39bit-va.patch"
           # Adapted device-layer patch: zhang's iceland-arm64e-ptmf-workloop.patch conflicts with the
           # arch layer's arm64e-workloop-active-eventsource.patch (both edit eventSourcePerformsWork).
           # Our override weaves the arch IOInterruptEventSource/AppleUSBRequestCompleter branch into
           # zhang's ptrauth_calls controlG-passive logic.
           cp "$GITHUB_WORKSPACE/self/ci-overrides/patches/iceland-arm64e-ptmf-workloop.patch" \
-             "$GITHUB_WORKSPACE/UniXNU-iceland/patches/xnu-12377/iceland-arm64e-ptmf-workloop.patch"
+             "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland/patches/xnu-12377/iceland-arm64e-ptmf-workloop.patch"
           # Adapted device-layer patch: zhang's iceland-wifi-association-event.patch is byte-for-byte
           # identical to the os layer's native-wifi-association-event.patch (already applied earlier in
           # the chain), so the second application fails. Override with a no-op self-replacement hunk.
           cp "$GITHUB_WORKSPACE/self/ci-overrides/patches/iceland-wifi-association-event.patch" \
-             "$GITHUB_WORKSPACE/UniXNU-iceland/patches/xnu-12377/iceland-wifi-association-event.patch"
+             "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland/patches/xnu-12377/iceland-wifi-association-event.patch"
           # Adapted device-layer patch: zhang's iceland-ccidx-cache-info.patch overlaps with the os
           # layer's arm64-ccidx-cache-info.patch on osfmk/arm/cpuid.c (framework version applied
           # first rewrites the same regions). Our override drops the duplicated cpuid.c section and
           # keeps zhang's extras: uint64 machine_read_ccsidr + machine_has_ccidx in
           # cpuid_internal.h / machine_cpuid.c (the framework's geometry helper still compiles).
           cp "$GITHUB_WORKSPACE/self/ci-overrides/patches/iceland-ccidx-cache-info.patch" \
-             "$GITHUB_WORKSPACE/UniXNU-iceland/patches/xnu-12377/iceland-ccidx-cache-info.patch"
+             "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland/patches/xnu-12377/iceland-ccidx-cache-info.patch"
           # Adapted device-layer patch: zhang's iceland-vm16k.patch rewrites bsd/kern/ubc_subr.c
           # cs_validate_hash (vp threading + timebase snapshot) — all of which the os layer's
           # cshash-signed-text / -timebase-fixup patches already implement differently. Override
           # replaces the ubc_subr section with a no-op self-replacement hunk; all other files
           # (arm_init, pmap, commpage, mach_loader, vm_shared_region*, mockfs) keep zhang's hunks.
           cp "$GITHUB_WORKSPACE/self/ci-overrides/patches/iceland-vm16k.patch" \
-             "$GITHUB_WORKSPACE/UniXNU-iceland/patches/xnu-12377/iceland-vm16k.patch"
+             "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland/patches/xnu-12377/iceland-vm16k.patch"
           # xnu kernel step needs the framework's own toolchain (patched clang, cctools ld64,
           # mig/iig, unifdef, lzfse). Builds LLVM from source: heavy (~1-2h on ubuntu runner).
           # The framework's llvm-xnu-builtin-type.patch clang rejects xnu-12377's 4-argument
@@ -158,7 +159,7 @@ jobs:
           # codegen). setup-toolchain.py reads the patch path from UNIXNU_LLVM_PATCH.
           export UNIXNU_LLVM_PATCH="$GITHUB_WORKSPACE/self/ci-overrides/toolchain/llvm-pad.patch"
           python3 "$GITHUB_WORKSPACE/self/ci-overrides/toolchain/redirect-llvm-patch.py" \
-            "$GITHUB_WORKSPACE/UniXNU"
+            "$GITHUB_WORKSPACE/checkouts/UniXNU"
           # The framework's linux_env() hardcodes the cross target arm64-apple-ios17.0 /
           # SDK 17.0 of its own arm64 iOS-17 baseline. Iceland builds arm64e at iOS 27.0:
           # make passes -arch arm64e -miphoneos-version-min=27.0, the clang wrapper prepends
@@ -171,7 +172,7 @@ jobs:
           export UNIXNU_DARWIN_TRIPLE_OVERRIDE="arm64e-apple-ios27.0"
           export UNIXNU_SDK_VERSION_OVERRIDE="27.0"
           python3 "$GITHUB_WORKSPACE/self/ci-overrides/toolchain/fix-kernel-target-env.py" \
-            "$GITHUB_WORKSPACE/UniXNU"
+            "$GITHUB_WORKSPACE/checkouts/UniXNU"
           sudo -E ./scripts/linux/setup-toolchain.py
           ./unixnu defconfig iceland_macos_defconfig -D ../UniXNU-iceland
           ./unixnu fetch
