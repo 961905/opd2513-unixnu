@@ -309,6 +309,14 @@ jobs:
           # before ./unixnu stages them into the build tree.
           python3 "$GITHUB_WORKSPACE/self/ci-overrides/scripts/fix-iceland-wifi-nwabi.py" \
             "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland"
+          # QcomIris needs 4 pinned Linux sources in deps/linux
+          # (build_video.py requires iris_vpu_buffer.c — Run 32 "FATAL:
+          # Missing"). Its own fetch-sources.py hits kernel.org's
+          # Anubis-gated gitweb (HTTP 403 on CI), so fetch from the
+          # gregkh/linux mirror and verify against the pinned SHA-256s;
+          # the stock fetcher re-checks everything in --offline mode.
+          python3 "$GITHUB_WORKSPACE/self/ci-overrides/scripts/fetch-qcomiris-deps.py" \
+            "$GITHUB_WORKSPACE/checkouts/UniXNU-sheng"
           ./unixnu defconfig iceland_macos_defconfig -D ../UniXNU-iceland
           ./unixnu fetch
           ./unixnu tree -D ../UniXNU-iceland
