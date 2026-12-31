@@ -212,10 +212,25 @@ jobs:
           ./unixnu build kernel -D ../UniXNU-iceland
 
       - name: Upload artifacts
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: iceland-build
           path: |
             out/
           if-no-files-found: warn
+          retention-days: 14
+
+      # The framework tails only the last ~30 stderr lines to the console when an
+      # archive builder fails; a clang-internal crash loses its assertion message and
+      # the top stack frames to that truncation. The full per-step output lives in
+      # out/**/logs/*.log — upload those even (especially) on failure.
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iceland-build-logs
+          path: |
+            out/**/logs/*.log
+          if-no-files-found: ignore
           retention-days: 14
