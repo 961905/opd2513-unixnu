@@ -77,10 +77,11 @@ jobs:
         run: |
           set -e
           cd "$GITHUB_WORKSPACE/UniXNU"
+          export UNIXNU_OUT="$GITHUB_WORKSPACE/out"
           ./unixnu defconfig iceland_macos_defconfig -D ../UniXNU-iceland
           ./unixnu fetch
           ./unixnu tree -D ../UniXNU-iceland
-          ./unixnu build kernel -D ../UniXNU-iceland --out "$GITHUB_WORKSPACE/out"
+          ./unixnu build kernel -D ../UniXNU-iceland
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
