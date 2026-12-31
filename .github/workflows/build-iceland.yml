@@ -94,6 +94,11 @@ jobs:
           # zhang's ptrauth_calls controlG-passive logic.
           cp "$GITHUB_WORKSPACE/self/ci-overrides/patches/iceland-arm64e-ptmf-workloop.patch" \
              "$GITHUB_WORKSPACE/UniXNU-iceland/patches/xnu-12377/iceland-arm64e-ptmf-workloop.patch"
+          # Adapted device-layer patch: zhang's iceland-wifi-association-event.patch is byte-for-byte
+          # identical to the os layer's native-wifi-association-event.patch (already applied earlier in
+          # the chain), so the second application fails. Override with a no-op self-replacement hunk.
+          cp "$GITHUB_WORKSPACE/self/ci-overrides/patches/iceland-wifi-association-event.patch" \
+             "$GITHUB_WORKSPACE/UniXNU-iceland/patches/xnu-12377/iceland-wifi-association-event.patch"
           # xnu kernel step needs the framework's own toolchain (patched clang, cctools ld64,
           # mig/iig, unifdef, lzfse). Builds LLVM from source: heavy (~1-2h on ubuntu runner).
           sudo -E ./scripts/linux/setup-toolchain.py
