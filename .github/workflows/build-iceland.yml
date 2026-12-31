@@ -90,6 +90,10 @@ jobs:
       #     exist on ubuntu runners -> fatal include error -> invalid decls -> the
       #     +assertions cross clang aborts in ASTRecordLayoutBuilder (Runs 17-20).
       #     The fixer below stages it into the touch include dir.)
+      #   inputs/headers/HIDDriverKit/                                    (same channel, next
+      #     link in the include chain: IOHIDFamily hid/IOHIDDevice.h:38 includes
+      #     <HIDDriverKit/IOHIDDevice.h>; Run 22 died there after IOGraphicsTypes was
+      #     fixed. Vendored from the SDK's Kernel.framework, 7 files.)
       - name: Checkout companion repos for device package scripts
         env:
           FW_REPO_TOKEN: ${{ secrets.FW_REPO_TOKEN }}
@@ -111,6 +115,9 @@ jobs:
              "$GITHUB_WORKSPACE/inputs/touch-fw/FW_NT36536_HUAXING.img"
           cp /tmp/opd2513-firmware/headers/IOGraphicsTypes.h \
              "$GITHUB_WORKSPACE/inputs/headers/IOGraphicsTypes.h"
+          mkdir -p "$GITHUB_WORKSPACE/inputs/headers/HIDDriverKit"
+          cp /tmp/opd2513-firmware/headers/HIDDriverKit/* \
+             "$GITHUB_WORKSPACE/inputs/headers/HIDDriverKit/"
           rm -rf /tmp/opd2513-firmware
           ls -la "$GITHUB_WORKSPACE/inputs/touch-fw/" "$GITHUB_WORKSPACE/inputs/headers/"
 

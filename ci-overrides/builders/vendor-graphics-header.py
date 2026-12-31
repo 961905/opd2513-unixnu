@@ -47,8 +47,40 @@ new = """    gfx_hdr = macos_sdk_kernel_hdr / 'IOKit/graphics/IOGraphicsTypes.h'
 if old not in s:
     if new in s:
         print("build_touch.py already falls back to the vendored IOGraphicsTypes.h")
-        sys.exit(0)
-    sys.exit("build_touch.py gfx_hdr block drifted; re-check IOGraphicsTypes fallback")
+    else:
+        sys.exit("build_touch.py gfx_hdr block drifted; re-check IOGraphicsTypes fallback")
+else:
+    s = s.replace(old, new)
+    print("build_touch.py: IOGraphicsTypes.h now falls back to inputs/headers (vendored copy)")
 
-target.write_text(s.replace(old, new))
-print("build_touch.py: IOGraphicsTypes.h now falls back to inputs/headers (vendored copy)")
+# Stage the vendored HIDDriverKit headers (IOHIDFamily hid/IOHIDDevice.h:38
+# includes <HIDDriverKit/IOHIDDevice.h>; Run 22). Insert right after the
+# graphics staging block, so both land inside the `if gfx_hdr.is_file():`
+# fallback chain but HIDDriverKit staging runs unconditionally off ws_root.
+old_hidkit = """    if gfx_hdr.is_file():
+        gfx_dst = hid_inc / 'IOKit/graphics'
+        gfx_dst.mkdir(parents=True, exist_ok=True)
+        if not (gfx_dst / 'IOGraphicsTypes.h').exists():
+            shutil.copyfile(gfx_hdr, gfx_dst / 'IOGraphicsTypes.h')
+"""
+new_hidkit = old_hidkit + """    hidkit_src = ws_root / 'inputs/headers/HIDDriverKit'
+    if hidkit_src.is_dir():
+        # Vendored from the MacOSX SDK Kernel.framework (private firmware repo,
+        # staged by the workflow): IOHIDFamily's hid/IOHIDDevice.h includes
+        # <HIDDriverKit/IOHIDDevice.h>, absent on ubuntu runners.
+        (hid_inc / 'HIDDriverKit').mkdir(parents=True, exist_ok=True)
+        for h in sorted(hidkit_src.glob('*')):
+            target_h = hid_inc / 'HIDDriverKit' / h.name
+            if not target_h.exists():
+                shutil.copyfile(h, target_h)
+"""
+
+if new_hidkit in s:
+    print("build_touch.py already stages the vendored HIDDriverKit headers")
+elif s.count(old_hidkit) == 1:
+    s = s.replace(old_hidkit, new_hidkit, 1)
+    print("build_touch.py: HIDDriverKit headers now staged from inputs/headers/HIDDriverKit")
+else:
+    sys.exit("build_touch.py graphics staging block drifted; re-check HIDDriverKit staging")
+
+target.write_text(s)
