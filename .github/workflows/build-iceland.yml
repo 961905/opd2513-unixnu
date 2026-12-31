@@ -263,7 +263,7 @@ jobs:
           mkdir -p "$ATH12K_OUT"
           cd "$ATH12K_MOD" && ATH12K_VISIBLE=1 bash -c '
             set -o pipefail
-            python3 tools/fetch-sources.sh 2>&1 | tail -5
+            bash tools/fetch-sources.sh 2>&1 | tail -5
             python3 tools/fetch-sources.py --check
             # prepare.sh hardcodes DEVNULL on nothing itself; run it showing the
             # apply-ath12k-patches.py tail (patch stdout + reject summary).
