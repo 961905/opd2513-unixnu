@@ -205,6 +205,13 @@ jobs:
           export UNIXNU_SDK_VERSION_OVERRIDE="27.0"
           python3 "$GITHUB_WORKSPACE/self/ci-overrides/toolchain/fix-kernel-target-env.py" \
             "$GITHUB_WORKSPACE/checkouts/UniXNU"
+          # The device builder's run() keeps only res.stdout[-5000:] of a failed
+          # command's output; the ~8KB echoed clang command line eats that budget, so
+          # when the cross clang crashes on NativeHidInput.cpp the assertion message
+          # and top stack frames are lost (Runs 17/18/19 all cut off at frame #40).
+          # Drop the truncation so out/**/logs carries the complete crash report.
+          python3 "$GITHUB_WORKSPACE/self/ci-overrides/builders/untruncate-legacy-display-run.py" \
+            "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland"
           sudo -E ./scripts/linux/setup-toolchain.py
           ./unixnu defconfig iceland_macos_defconfig -D ../UniXNU-iceland
           ./unixnu fetch
