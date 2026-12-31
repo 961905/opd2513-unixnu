@@ -88,6 +88,12 @@ jobs:
           # Our override merges the 16K option into the 4K kernel pt_attr selection.
           cp "$GITHUB_WORKSPACE/self/ci-overrides/patches/iceland-4k-39bit-va.patch" \
              "$GITHUB_WORKSPACE/UniXNU-iceland/patches/xnu-12377/iceland-4k-39bit-va.patch"
+          # Adapted device-layer patch: zhang's iceland-arm64e-ptmf-workloop.patch conflicts with the
+          # arch layer's arm64e-workloop-active-eventsource.patch (both edit eventSourcePerformsWork).
+          # Our override weaves the arch IOInterruptEventSource/AppleUSBRequestCompleter branch into
+          # zhang's ptrauth_calls controlG-passive logic.
+          cp "$GITHUB_WORKSPACE/self/ci-overrides/patches/iceland-arm64e-ptmf-workloop.patch" \
+             "$GITHUB_WORKSPACE/UniXNU-iceland/patches/xnu-12377/iceland-arm64e-ptmf-workloop.patch"
           # xnu kernel step needs the framework's own toolchain (patched clang, cctools ld64,
           # mig/iig, unifdef, lzfse). Builds LLVM from source: heavy (~1-2h on ubuntu runner).
           sudo -E ./scripts/linux/setup-toolchain.py
