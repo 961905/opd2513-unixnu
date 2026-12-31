@@ -73,19 +73,14 @@ jobs:
           # Record what the framework actually exposes so failures here are visible in the log.
           ./unixnu --help 2>&1 | head -40 || true
 
-      - name: Configure and fetch pinned sources
+      - name: Configure, fetch and build kernel
         run: |
           set -e
           cd "$GITHUB_WORKSPACE/UniXNU"
           ./unixnu defconfig iceland_macos_defconfig -D ../UniXNU-iceland
           ./unixnu fetch
-
-      - name: Build kernel + payload
-        run: |
-          set -e
-          cd "$GITHUB_WORKSPACE/UniXNU"
-          ./unixnu build kernel -D ../UniXNU-iceland --out "$GITHUB_WORKSPACE/out" || \
-          ./unixnu build package -D ../UniXNU-iceland --out "$GITHUB_WORKSPACE/out"
+          ./unixnu tree -D ../UniXNU-iceland
+          ./unixnu build kernel -D ../UniXNU-iceland --out "$GITHUB_WORKSPACE/out"
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
