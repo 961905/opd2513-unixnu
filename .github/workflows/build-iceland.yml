@@ -32,7 +32,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 300
     steps:
       - name: Install host toolchain
         run: |
@@ -78,6 +78,9 @@ jobs:
           set -e
           cd "$GITHUB_WORKSPACE/UniXNU"
           export UNIXNU_OUT="$GITHUB_WORKSPACE/out"
+          # xnu kernel step needs the framework's own toolchain (patched clang, cctools ld64,
+          # mig/iig, unifdef, lzfse). Builds LLVM from source: heavy (~1-2h on ubuntu runner).
+          sudo -E ./scripts/linux/setup-toolchain.py
           ./unixnu defconfig iceland_macos_defconfig -D ../UniXNU-iceland
           ./unixnu fetch
           ./unixnu tree -D ../UniXNU-iceland
