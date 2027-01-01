@@ -362,6 +362,88 @@ jobs:
           ./unixnu tree -D ../UniXNU-iceland
           ./unixnu build kernel -D ../UniXNU-iceland
 
+      # Boot-image packaging in CI (user directive: 编译成boot应该在actions完成).
+      # The full payload (kernel+ADT ramdisk) needs the macOS-only runtime toolchain
+      # (hdiutil/xcrun in build-boot-runtime.py + make-macos-data-seed.py must run as
+      # root on a Mac), so this pass packs a firmware-only boot image: BootShim + the
+      # UEFI volume (DarwinBoot loader built from source by the firmware step) + the
+      # compiled iceland.dts appended. It is exactly the image "fastboot boot" needs
+      # to reach the UniXNU boot menu; the kernel payload joins later via the payload
+      # step (secret-gated unique_chip_id + a macOS runner for the Data seed).
+      - name: Checkout iceland UEFI tree (Mu-Silicium sources)
+        run: |
+          git -c http.version=HTTP/1.1 clone --depth 1 \
+            "https://github.com/UniXNU/uefi-iceland" "$GITHUB_WORKSPACE/checkouts/uefi-iceland"
+          ls "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Resources/Scripts/mkbootimg.py"
+          ls "$GITHUB_WORKSPACE/checkouts/uefi-iceland/BootShim/BootShim.S"
+
+      - name: Build package, firmware and pack boot.img
+        run: |
+          set -e
+          cd "$GITHUB_WORKSPACE/checkouts/UniXNU"
+          export UNIXNU_OUT="$GITHUB_WORKSPACE/out"
+          # The EDK II CLANGPDB toolchain resolves through the same cross LLVM the
+          # kernel pass built (clang + lld-link + llvm-lib + llvm-rc, slash-terminated
+          # prefix validated by firmware.preflight_toolchain).
+          export CLANG_BIN="/opt/unixnu-linux/llvm/bin/"
+          export UNIXNU_UEFI="$GITHUB_WORKSPACE/checkouts/uefi-iceland"
+          export UNIXNU_DARWIN_TRIPLE_OVERRIDE="arm64e-apple-ios27.0"
+          export UNIXNU_SDK_VERSION_OVERRIDE="27.0"
+          # package builds the UniXNU DXE drivers (the EDK II package/ tree of the
+          # assembled build tree); firmware compiles the Mu-Silicium checkout into
+          # SILICIUM_UEFI.fd (3 MiB, [uefi_fd] base 0xC6900000) — it initializes the
+          # 4 board submodules (Common/Mu, Mu_OEM_Sample, Silicium-ACPI, openssl)
+          # itself and builds EDK2 BaseTools with make.
+          ./unixnu build package firmware -D ../UniXNU-iceland
+          # firmware.fd_path: <uefi>/Build/icelandPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd
+          # (board.toml [firmware] fd template formats {target}=DEBUG; firmware.build
+          # asserts the volume is exactly [uefi_fd] size 0x300000 before returning.)
+          FD="$GITHUB_WORKSPACE/checkouts/uefi-iceland/Build/icelandPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd"
+          ls -la "$FD"
+          # The hardware device tree: the payload stage normally compiles
+          # device:dts/iceland.dts into <work>/device-tree/hardware.dtb (dtc -I dts
+          # -O dtb, include_dirs soc:dts). No payload step here yet, so replay that
+          # exact invocation for the boot image's appended tree.
+          DTS_DIR="$GITHUB_WORKSPACE/checkouts/UniXNU-iceland"
+          mkdir -p "$UNIXNU_OUT/iceland/macos-27.3-26C5035r/iceland_macos/device-tree"
+          dtc -I dts -O dtb \
+            -i "$GITHUB_WORKSPACE/checkouts/UniXNU-sm8850-common/dts" \
+            -o "$UNIXNU_OUT/iceland/macos-27.3-26C5035r/iceland_macos/device-tree/hardware.dtb" \
+            "$DTS_DIR/dts/iceland.dts"
+          DTB="$UNIXNU_OUT/iceland/macos-27.3-26C5035r/iceland_macos/device-tree/hardware.dtb"
+          ls -la "$DTB"
+          # Pack: gzip(BootShim + FD) + appended dtb, header_version 4 / pagesize 4096
+          # from Resources/Configs/iceland.toml; empty ramdisk for now (--ramdisk none;
+          # the payload step output joins automatically once it exists). Verified by
+          # unpacking inside bootimg.build; meant for `fastboot boot` only.
+          ./unixnu bootimg --fd "$FD" --dtb "$DTB" --ramdisk none \
+            -D ../UniXNU-iceland
+          BOOT="$UNIXNU_OUT/iceland/macos-27.3-26C5035r/iceland_macos/boot/boot.img"
+          ls -la "$BOOT"
+          sha256sum "$BOOT" "$FD"
+
+      - name: Stage packaged artifacts
+        if: success()
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/artifacts-packaged"
+          target="$GITHUB_WORKSPACE/out/iceland/macos-27.3-26C5035r/iceland_macos"
+          cp "$target/boot/boot.img" "$GITHUB_WORKSPACE/artifacts-packaged/" 2>/dev/null || true
+          cp "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Build/icelandPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd" \
+             "$GITHUB_WORKSPACE/artifacts-packaged/" 2>/dev/null || true
+          cp "$target/device-tree/hardware.dtb" "$GITHUB_WORKSPACE/artifacts-packaged/" 2>/dev/null || true
+          cp "$GITHUB_WORKSPACE/out/iceland/macos-27.3-26C5035r/iceland_macos/package.manifest.json" \
+             "$GITHUB_WORKSPACE/artifacts-packaged/" 2>/dev/null || true
+          ls -la "$GITHUB_WORKSPACE/artifacts-packaged/"
+
+      - name: Upload packaged boot image
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iceland-bootimg
+          path: artifacts-packaged/
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Upload artifacts
         if: success()
         uses: actions/upload-artifact@v4
