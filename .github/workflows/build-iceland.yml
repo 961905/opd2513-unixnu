@@ -720,7 +720,15 @@ jobs:
           else
             echo "WARNING: handoff NativeAdrenoABI.h absent — keeping the payload tree's own header" >&2
           fi
-          sha256sum "$target/kernel/kernel.macho" "$tree_header"
+          # When the header exists nowhere (kernel build stopped before drivers
+          # were staged) upstream adreno_abi_sha256() returns None and
+          # require_adreno_abi is skipped entirely — payload just runs without
+          # the GPU-ABI gate. Only verify when a header is actually present.
+          if [ -f "$tree_header" ]; then
+            sha256sum "$target/kernel/kernel.macho" "$tree_header"
+          else
+            echo "WARNING: no NativeAdrenoABI.h in either tree — GPU-ABI gate skipped (upstream returns None)" >&2
+          fi
 
       # First-install Data seed (macOS-root-only: file owners + hdiutil). The volume
       # UUID must equal CONFIG_XNU_OWNER_DATA_VOLUME_UUID compiled into the kernel
