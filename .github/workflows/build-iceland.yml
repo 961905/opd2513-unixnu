@@ -335,6 +335,28 @@ jobs:
           # this unit's extraction before the archive step runs.
           python3 "$GITHUB_WORKSPACE/self/ci-overrides/scripts/fix-iceland-gpu-pins.py" \
             "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland"
+          # Run 35's final link died on 21 undefined symbols: the framework
+          # submodules the CI fetches at main HEAD grew new weak_import
+          # references after the sibling bring-up's green 12-28 run
+          # (GopFramebuffer gpu_bind/delivered, AppleKeyStoreState native_aks_*,
+          # Adreno740 Ring restorePreemptState + Publish sched hook), and the
+          # device probes' own armcpu_* weak_imports never had a definer. Two
+          # m2468-precedent fixes, both before defconfig (defconfig picks up
+          # board.toml) and before the adreno840 archive (it compiles Ring):
+          # 1. Port Ring::restorePreemptState into the vendored A8XX ring — NOT
+          #    a file swap: the vendored Ring is a real A8XX register port
+          #    (aperture 0x081c, scratch 0x082c, perfctr 0x0449/0x019f); the
+          #    framework Ring is A740-shaped and would program wrong registers.
+          python3 "$GITHUB_WORKSPACE/self/ci-overrides/scripts/fix-iceland-adreno-ring.py" \
+            "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland"
+          # 2. Board-hooks archive (strong inert definitions of the other 20
+          #    symbols; arm64_platform_sleep_hook excluded — iceland-platform-
+          #    sleep.patch defines it in-kernel): copies the builder into the
+          #    device repo, lists it as a device: archive (built before both
+          #    link passes) and adds CONFIG_XNU_EXTRA_LD_ARCHIVES to the
+          #    defconfig (force_load form; consumed at baseline.sh:815).
+          python3 "$GITHUB_WORKSPACE/self/ci-overrides/scripts/fix-iceland-board-hooks-wiring.py" \
+            "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland"
           ./unixnu defconfig iceland_macos_defconfig -D ../UniXNU-iceland
           ./unixnu fetch
           ./unixnu tree -D ../UniXNU-iceland
