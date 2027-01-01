@@ -288,3 +288,82 @@ index 166ee09..d095940 100644
  #endif
  
    return EFI_SUCCESS;
+diff --git a/Platforms/OnePlus/icelandPkg/Include/APRIORI.inc b/Platforms/OnePlus/icelandPkg/Include/APRIORI.inc
+index 6eb684e..d5b057f 100644
+--- a/Platforms/OnePlus/icelandPkg/Include/APRIORI.inc
++++ b/Platforms/OnePlus/icelandPkg/Include/APRIORI.inc
+@@ -10,6 +10,12 @@ APRIORI DXE {
+   INF ArmPkg/Drivers/ArmGicDxe/ArmGicDxe.inf
+   INF EmbeddedPkg/MetronomeDxe/MetronomeDxe.inf
+   INF ArmPkg/Drivers/TimerDxe/TimerDxe.inf
++
++  /* Diagnostic: run the UFS log dumper early (after TimerDxe, before the
++     UniXNU/DarwinBoot dispatch window where the on-device data abort fires)
++     so its periodic flusher persists every later DEBUG line — including the
++     exception handler's FAR/ELR dump — to rawdump within 2 s of the crash. */
++  INF Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.inf
+   INF MdeModulePkg/Universal/ResetSystemRuntimeDxe/ResetSystemRuntimeDxe.inf
+ 
+   INF MdeModulePkg/Universal/Disk/DiskIoDxe/DiskIoDxe.inf
+@@ -34,9 +40,15 @@ APRIORI DXE {
+   INF MdeModulePkg/Universal/Console/ConSplitterDxe/ConSplitterDxe.inf
+   INF MdeModulePkg/Universal/Console/GraphicsConsoleDxe/GraphicsConsoleDxe.inf
+ 
++!if $(OPD2513_V6_BISECT) == 1
++  /* v8 extreme bisect: none of the four UniXNU drivers is in the FV (iceland.fdf),
++     so none goes here either — a dangling APRIORI GUID dispatches nothing and only
++     muddies the experiment. UfsLog above is the single UniXNU-side driver left. */
++!endif
++!if $(OPD2513_V6_BISECT) == 0
+   INF UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.inf
+   INF UniXNUPkg/Driver/AdvancedLogDxe/AdvancedLogDxe.inf
+   INF UniXNUPkg/Driver/UniXNUDxe/UniXNUDxe.inf
+   INF DarwinBootPkg/Driver/DarwinBoot.inf
+-  INF Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.inf
++!endif
+ }
+diff --git a/Platforms/OnePlus/icelandPkg/iceland.dsc b/Platforms/OnePlus/icelandPkg/iceland.dsc
+index 6b8e557..52f540d 100644
+--- a/Platforms/OnePlus/icelandPkg/iceland.dsc
++++ b/Platforms/OnePlus/icelandPkg/iceland.dsc
+@@ -25,6 +25,9 @@
+   OPD2513_UFS_AUTOREBOOT         = 0
+   OPD2513_WDT_SELFTEST           = 0
+   OPD2513_GUARDIAN_SELFTEST      = 0
++  # v6 bisect: 1 = drop UniXNUDxe+DarwinBoot from APRIORI/FDF + arm 40 s PSCI
++  # auto-recovery (device returns to Android by itself after a crash).
++  OPD2513_V6_BISECT              = 1
+ 
+ !include KaanapaliPkg/KaanapaliPkg.dsc.inc
+ 
+@@ -93,4 +96,4 @@
+   FatPkg/EnhancedFatDxe/Fat.inf
+ 
+ [BuildOptions]
+-  *_*_AARCH64_CC_FLAGS = -DOPD2513_UFS_AUTOREBOOT=$(OPD2513_UFS_AUTOREBOOT) -DOPD2513_WDT_SELFTEST=$(OPD2513_WDT_SELFTEST) -DOPD2513_GUARDIAN_SELFTEST=$(OPD2513_GUARDIAN_SELFTEST)
++  *_*_AARCH64_CC_FLAGS = -DOPD2513_UFS_AUTOREBOOT=$(OPD2513_UFS_AUTOREBOOT) -DOPD2513_WDT_SELFTEST=$(OPD2513_WDT_SELFTEST) -DOPD2513_GUARDIAN_SELFTEST=$(OPD2513_GUARDIAN_SELFTEST) -DOPD2513_V6_BISECT=$(OPD2513_V6_BISECT)
+diff --git a/Platforms/OnePlus/icelandPkg/iceland.fdf b/Platforms/OnePlus/icelandPkg/iceland.fdf
+index 73720a4..f2089a9 100644
+--- a/Platforms/OnePlus/icelandPkg/iceland.fdf
++++ b/Platforms/OnePlus/icelandPkg/iceland.fdf
+@@ -61,10 +61,20 @@ READ_LOCK_STATUS   = TRUE
+ 
+   # UniXNU Core Modules & SM8850P UFS Persistent Log Dumper
+   INF UniXNUPkg/Application/UniXNU/UniXNU.inf
++!if $(OPD2513_V6_BISECT) == 0
+   INF UniXNUPkg/Driver/UniXNUDxe/UniXNUDxe.inf
++!endif
++!if $(OPD2513_V6_BISECT) == 1
++  # v8 extreme bisect: RamDisk+AdvLog are OUT too — with V6_BISECT=1 the APRIORI
++  # list keeps ONLY Opd2513UfsLogDxe past the console stack. v7 proved the crash
++  # survives dropping UniXNUDxe+DarwinBoot, so either RamDisk/AdvLog are guilty
++  # or the fault is outside the four UniXNU drivers entirely.
++!endif
++!if $(OPD2513_V6_BISECT) == 0
+   INF UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.inf
+   INF UniXNUPkg/Driver/AdvancedLogDxe/AdvancedLogDxe.inf
+   INF DarwinBootPkg/Driver/DarwinBoot.inf
++!endif
+   INF Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.inf
+ 
+   !include QcomPkg/Extra.fdf.inc
