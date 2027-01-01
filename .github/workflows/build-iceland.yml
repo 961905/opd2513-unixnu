@@ -384,6 +384,16 @@ jobs:
           # 9 GiB minus the 2 MiB firmware tail) onto the 4972f097 baseline.
           git -C "$GITHUB_WORKSPACE/checkouts/uefi-iceland" apply \
             "$GITHUB_WORKSPACE/self/ci-overrides/patches/uefi-iceland-12gb.patch"
+          # Diagnostic: flush AdvancedLogger to rawdump every 2 s AND move
+          # Opd2513UfsLogDxe to the front of the APRIORI list (it sat after
+          # DarwinBoot — past the crash window — so the Run 40 crash never let
+          # it run and rawdump stayed all-zero, read back 2027-01-01). With the
+          # driver alive before the crash window, the exception FAR/ELR dump
+          # lands on UFS within 2 s; read back from Android with root dd
+          # (rawdump first 8 MiB is the owner-approved region).
+          git -C "$GITHUB_WORKSPACE/checkouts/uefi-iceland" apply \
+            "$GITHUB_WORKSPACE/self/ci-overrides/patches/uefi-iceland-ufslog-periodic-flush.patch"
+          grep -n 'Opd2513UfsLogDxe' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Include/APRIORI.inc"
           grep -n 'High_RAM' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Library/MemoryMapLib/MemoryMapLib.c"
 
       - name: Build firmware and pack boot.img
@@ -477,6 +487,32 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      # Handoff to the macos payload job: the compiled kernel plus the Adreno ABI
+      # header of the exact tree that built it. payload.build (gpu_addon enabled,
+      # kernel not rebuilt) re-hashes this header and checks it against the
+      # kernel.macho's build record — shipping the header with the kernel removes
+      # any dependence on the soc repo not moving between the two jobs.
+      - name: Stage kernel handoff
+        if: success()
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/artifacts-kernel"
+          target="$GITHUB_WORKSPACE/out/iceland/macos-27.3-26C5035r/iceland_macos"
+          cp "$target/kernel/kernel.macho" "$GITHUB_WORKSPACE/artifacts-kernel/"
+          cp "$target/kernel/kernel.macho.json" "$GITHUB_WORKSPACE/artifacts-kernel/" 2>/dev/null || true
+          mkdir -p "$GITHUB_WORKSPACE/artifacts-kernel/Adreno740"
+          cp "$GITHUB_WORKSPACE/out/iceland/macos-27.3-26C5035r/iceland_macos/tree/drivers/Adreno740/NativeAdrenoABI.h" \
+             "$GITHUB_WORKSPACE/artifacts-kernel/Adreno740/"
+          ls -la "$GITHUB_WORKSPACE/artifacts-kernel/"
+
+      - name: Upload kernel handoff
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iceland-kernel
+          path: artifacts-kernel/
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Upload artifacts
         if: success()
         uses: actions/upload-artifact@v4
@@ -499,5 +535,232 @@ jobs:
           path: |
             out/**/logs/*.log
             checkouts/UniXNU-sheng/drivers/Ath12kWifi/out/**/*.rej
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # Route B (user decision "B吧"): the ubuntu job builds the kernel; this job finishes
+  # the payload on macOS. The runtime layer is Darwin-host-only (make-macos-data-seed.py
+  # needs root + hdiutil, AEA decryption needs /usr/bin/aea + the ipsw tool, and the
+  # native Metal GPU plugin compiles through Xcode's arm64e toolchain). It downloads
+  # the kernel handoff artifact (kernel.macho + its Adreno ABI header), generates the
+  # first-install Data seed with the volume UUID the defconfig compiled into the
+  # kernel, runs `build payload` (ADT + runtime payload.img), and packs the complete
+  # boot.img (kernel ramdisk + 12 GB firmware + dts).
+  payload:
+    runs-on: macos-26
+    timeout-minutes: 300
+    needs: build
+    steps:
+      - name: Install build tools
+        run: |
+          set -e
+          brew install dtc mtools blacktop/tap/ipsw
+          dtc --version 2>&1 | head -1 || true
+          mformat --version 2>&1 | head -1 || true
+          ipsw version 2>&1 | head -1 || true
+
+      - name: Checkout UniXNU framework
+        run: |
+          git -c http.version=HTTP/1.1 clone --depth 1 \
+            "https://github.com/UniXNU/UniXNU" "$GITHUB_WORKSPACE/checkouts/UniXNU"
+
+      - name: Checkout UniXNU-iceland device repo
+        run: |
+          REF="${{ inputs.device_ref || 'main' }}"
+          git -c http.version=HTTP/1.1 clone \
+            "https://github.com/zhangxucheng018/UniXNU-iceland" "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland"
+          git -C "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland" checkout "$REF"
+
+      - name: Checkout CI overrides repo (self) for adapted patches
+        uses: actions/checkout@v4
+        with:
+          path: self
+
+      - name: Checkout UniXNU-sm8850-common (community reconstruction)
+        run: |
+          REF="${{ inputs.soc_ref || 'main' }}"
+          git -c http.version=HTTP/1.1 clone \
+            "https://github.com/hzt2476141507/UniXNU-sm8850-common" "$GITHUB_WORKSPACE/checkouts/UniXNU-sm8850-common"
+          git -C "$GITHUB_WORKSPACE/checkouts/UniXNU-sm8850-common" checkout "$REF"
+
+      - name: Checkout companion repos and firmware inputs
+        env:
+          FW_REPO_TOKEN: ${{ secrets.FW_REPO_TOKEN }}
+        run: |
+          set -e
+          mkdir -p "$GITHUB_WORKSPACE/checkouts/UniXNU/drivers" "$GITHUB_WORKSPACE/inputs/touch-fw" "$GITHUB_WORKSPACE/inputs/headers" "$GITHUB_WORKSPACE/inputs/gpu-fw"
+          git -c http.version=HTTP/1.1 clone --recursive \
+            "https://github.com/UniXNU/UniXNU-sheng" "$GITHUB_WORKSPACE/checkouts/UniXNU-sheng"
+          git -c http.version=HTTP/1.1 clone --depth 1 \
+            "https://github.com/UniXNU/QcomGeniSpi" \
+            "$GITHUB_WORKSPACE/checkouts/UniXNU/drivers/QcomGeniSpi"
+          git -c http.version=HTTP/1.1 clone --depth 1 \
+            "https://x-access-token:${FW_REPO_TOKEN}@github.com/961905/opd2513-firmware" \
+            /tmp/opd2513-firmware
+          cp /tmp/opd2513-firmware/tp/25926/FW_NT36536_HUAXING.img \
+             "$GITHUB_WORKSPACE/inputs/touch-fw/FW_NT36536_HUAXING.img"
+          cp /tmp/opd2513-firmware/headers/IOGraphicsTypes.h \
+             "$GITHUB_WORKSPACE/inputs/headers/IOGraphicsTypes.h"
+          mkdir -p "$GITHUB_WORKSPACE/inputs/headers/HIDDriverKit"
+          cp /tmp/opd2513-firmware/headers/HIDDriverKit/* \
+             "$GITHUB_WORKSPACE/inputs/headers/HIDDriverKit/"
+          cp /tmp/opd2513-firmware/gpu-fw/gen80200_aqe.fw \
+             /tmp/opd2513-firmware/gpu-fw/gen80200_gmu.bin \
+             /tmp/opd2513-firmware/gpu-fw/gen80200_sqe.fw \
+             /tmp/opd2513-firmware/gpu-fw/gen80200_zap.mbn \
+             "$GITHUB_WORKSPACE/inputs/gpu-fw/"
+          # Platform identity seed (unique-chip-id), stored in the private firmware repo
+          # (platform-seed.txt, SEED=<hex16>); consumed by payload.py via UNIXNU_UNIQUE_CHIP_ID.
+          SEED="$(sed -n 's/^SEED=//p' /tmp/opd2513-firmware/platform-seed.txt | tr -d '[:space:]')"
+          [ -n "$SEED" ] || { echo "FATAL: SEED missing from platform-seed.txt" >&2; exit 1; }
+          echo "UNIXNU_UNIQUE_CHIP_ID=$SEED" >> "$GITHUB_ENV"
+          rm -rf /tmp/opd2513-firmware
+
+      - name: Download kernel handoff from the ubuntu job
+        uses: actions/download-artifact@v4
+        with:
+          name: iceland-kernel
+          path: handoff/kernel
+
+      - name: Restore firmware/dtb handoff from the ubuntu job
+        uses: actions/download-artifact@v4
+        with:
+          name: iceland-bootimg
+          path: handoff/firmware
+
+      # Re-apply the exact source adaptations the ubuntu job built the kernel with,
+      # so the archive/ADT step sees the same tree, and the Adreno ABI check passes.
+      - name: Apply the same source adaptations as the ubuntu job
+        run: |
+          set -e
+          cp "$GITHUB_WORKSPACE/self/ci-overrides/patches/iceland-4k-39bit-va.patch" \
+             "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland/patches/xnu-12377/iceland-4k-39bit-va.patch"
+          cp "$GITHUB_WORKSPACE/self/ci-overrides/patches/iceland-arm64e-ptmf-workloop.patch" \
+             "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland/patches/xnu-12377/iceland-arm64e-ptmf-workloop.patch"
+          cp "$GITHUB_WORKSPACE/self/ci-overrides/patches/iceland-wifi-association-event.patch" \
+             "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland/patches/xnu-12377/iceland-wifi-association-event.patch"
+          cp "$GITHUB_WORKSPACE/self/ci-overrides/patches/iceland-ccidx-cache-info.patch" \
+             "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland/patches/xnu-12377/iceland-ccidx-cache-info.patch"
+          cp "$GITHUB_WORKSPACE/self/ci-overrides/patches/iceland-vm16k.patch" \
+             "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland/patches/xnu-12377/iceland-vm16k.patch"
+          export UNIXNU_LLVM_PATCH="$GITHUB_WORKSPACE/self/ci-overrides/toolchain/llvm-pad.patch"
+          python3 "$GITHUB_WORKSPACE/self/ci-overrides/toolchain/redirect-llvm-patch.py" \
+            "$GITHUB_WORKSPACE/checkouts/UniXNU"
+          export UNIXNU_DARWIN_TRIPLE_OVERRIDE="arm64e-apple-ios27.0"
+          export UNIXNU_SDK_VERSION_OVERRIDE="27.0"
+          python3 "$GITHUB_WORKSPACE/self/ci-overrides/toolchain/fix-kernel-target-env.py" \
+            "$GITHUB_WORKSPACE/checkouts/UniXNU"
+          python3 "$GITHUB_WORKSPACE/self/ci-overrides/builders/vendor-graphics-header.py" \
+            "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland"
+          python3 "$GITHUB_WORKSPACE/self/ci-overrides/builders/untruncate-legacy-display-run.py" \
+            "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland"
+          python3 "$GITHUB_WORKSPACE/self/ci-overrides/scripts/fix-iceland-wifi-nwabi.py" \
+            "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland"
+          python3 "$GITHUB_WORKSPACE/self/ci-overrides/scripts/fetch-qcomiris-deps.py" \
+            "$GITHUB_WORKSPACE/checkouts/UniXNU-sheng"
+          python3 "$GITHUB_WORKSPACE/self/ci-overrides/scripts/fix-iceland-gpu-pins.py" \
+            "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland"
+          python3 "$GITHUB_WORKSPACE/self/ci-overrides/scripts/fix-iceland-adreno-ring.py" \
+            "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland"
+          python3 "$GITHUB_WORKSPACE/self/ci-overrides/scripts/fix-iceland-board-hooks-wiring.py" \
+            "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland"
+
+      - name: Configure, fetch and stage the build tree (no kernel build)
+        run: |
+          set -e
+          cd "$GITHUB_WORKSPACE/checkouts/UniXNU"
+          export UNIXNU_OUT="$GITHUB_WORKSPACE/out"
+          # Fetch first so the combined tree exists, then drop the kernel handoff into
+          # the default payload kernel path (ctx.work / kernel/kernel.macho).
+          ./unixnu defconfig iceland_macos_defconfig -D ../UniXNU-iceland
+          ./unixnu fetch
+          ./unixnu tree -D ../UniXNU-iceland
+          target="$UNIXNU_OUT/iceland/macos-27.3-26C5035r/iceland_macos"
+          mkdir -p "$target/kernel"
+          cp "$GITHUB_WORKSPACE/handoff/kernel/kernel.macho" "$target/kernel/"
+          cp "$GITHUB_WORKSPACE/handoff/kernel/kernel.macho.json" "$target/kernel/" 2>/dev/null || true
+          # The Adreno ABI header of the tree that built the kernel: payload.build's
+          # require_adreno_abi hashes the current tree's header — overwrite it with the
+          # recorded one so a soc repo drift between jobs cannot fail the check.
+          cp "$GITHUB_WORKSPACE/handoff/kernel/Adreno740/NativeAdrenoABI.h" \
+            "$GITHUB_WORKSPACE/out/iceland/macos-27.3-26C5035r/iceland_macos/tree/drivers/Adreno740/NativeAdrenoABI.h"
+          sha256sum "$target/kernel/kernel.macho" "$target/kernel/../tree/drivers/Adreno740/NativeAdrenoABI.h"
+
+      # First-install Data seed (macOS-root-only: file owners + hdiutil). The volume
+      # UUID must equal CONFIG_XNU_OWNER_DATA_VOLUME_UUID compiled into the kernel
+      # (0D5A03BA... in iceland_macos_defconfig) — runtime.bind_seed only validates
+      # when the kernel is not rebuilt here. Sparse: only non-zero pages are stored.
+      - name: Generate the Data seed (root, --volume-uuid)
+        run: |
+          set -e
+          cd "$GITHUB_WORKSPACE/checkouts/UniXNU"
+          export UNIXNU_OUT="$GITHUB_WORKSPACE/out"
+          # Downloads the IPSW, decrypts AEA members (macOS: /usr/bin/aea + ipsw),
+          # caches plain DMGs under out/ipsw.
+          ./unixnu ipsw -D ../UniXNU-iceland
+          OS_DMG="$(ls -S "$UNIXNU_OUT"/ipsw/*.dmg 2>/dev/null | head -1)"
+          [ -n "$OS_DMG" ] || { echo "FATAL: no decrypted OS dmg in out/ipsw" >&2; ls -la "$UNIXNU_OUT/ipsw"; exit 1; }
+          ls -la "$OS_DMG"
+          target="$UNIXNU_OUT/iceland/macos-27.3-26C5035r/iceland_macos"
+          mkdir -p "$target/runtime"
+          sudo -n python3 "$PWD/scripts/make-macos-data-seed.py" \
+            "$OS_DMG" "$target/runtime/data.dbr" \
+            --gib 128 --skip-setup --user-stdin --auto-login \
+            --volume-uuid 0D5A03BA-A045-4978-B6C0-F38FEBD8EC96 \
+            <<< '{"name": "unixnu", "password": "password"}'
+          sudo -n chown "$(id -u)" "$target/runtime/data.dbr"
+          ls -la "$target/runtime/data.dbr"
+
+      - name: Build payload and pack the complete boot.img
+        run: |
+          set -e
+          cd "$GITHUB_WORKSPACE/checkouts/UniXNU"
+          export UNIXNU_OUT="$GITHUB_WORKSPACE/out"
+          export UNIXNU_DARWIN_TRIPLE_OVERRIDE="arm64e-apple-ios27.0"
+          export UNIXNU_SDK_VERSION_OVERRIDE="27.0"
+          # GLASS: the FD and dtb come from the ubuntu job's artifact (12 GB firmware
+          # already applied); the payload's own device-tree step recompiles hardware.dtb
+          # from the (sed-patched) dts in the tree — copy the artifact dtb only for the
+          # bootimg step reference below if the tree one is absent.
+          ./unixnu build payload --kernel "$UNIXNU_OUT/iceland/macos-27.3-26C5035r/iceland_macos/kernel/kernel.macho" \
+            -D ../UniXNU-iceland
+          DTB="$UNIXNU_OUT/iceland/macos-27.3-26C5035r/iceland_macos/device-tree/hardware.dtb"
+          ls -la "$DTB" || true
+          [ -f "$DTB" ] || DTB="$GITHUB_WORKSPACE/handoff/firmware/hardware.dtb"
+          # bootimg picks the payload.img as ramdisk automatically (payload complete).
+          ./unixnu bootimg --fd "$GITHUB_WORKSPACE/handoff/firmware/SILICIUM_UEFI.fd" \
+            --dtb "$DTB" -D ../UniXNU-iceland
+          BOOT="$UNIXNU_OUT/iceland/macos-27.3-26C5035r/iceland_macos/boot/boot.img"
+          ls -la "$BOOT" "$UNIXNU_OUT/iceland/macos-27.3-26C5035r/iceland_macos/payload/payload.img"
+          shasum -a 256 "$BOOT"
+
+      - name: Stage complete boot image artifacts
+        if: success()
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/artifacts-full"
+          target="$GITHUB_WORKSPACE/out/iceland/macos-27.3-26C5035r/iceland_macos"
+          cp "$target/boot/boot.img" "$GITHUB_WORKSPACE/artifacts-full/"
+          cp "$target/payload/payload.img" "$GITHUB_WORKSPACE/artifacts-full/" 2>/dev/null || true
+          cp "$target/runtime/data.dbr" "$GITHUB_WORKSPACE/artifacts-full/" 2>/dev/null || true
+          cp "$target/kernel/kernel.macho" "$GITHUB_WORKSPACE/artifacts-full/" 2>/dev/null || true
+          ls -la "$GITHUB_WORKSPACE/artifacts-full/"
+
+      - name: Upload complete boot image
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iceland-bootimg-full
+          path: artifacts-full/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+      - name: Upload payload build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iceland-payload-logs
+          path: |
+            out/**/logs/*.log
           if-no-files-found: ignore
           retention-days: 14

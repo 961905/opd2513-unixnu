@@ -1,0 +1,79 @@
+diff --git a/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c b/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c
+index 166ee09..4426070 100644
+--- a/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c
++++ b/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c
+@@ -102,6 +102,34 @@ STATIC UINT64   mTotalBlocks = 0;
+ STATIC UINT32   mBlockSize = 0;
+ STATIC EFI_EVENT mWdtTimerEvent __attribute__((unused)) = NULL;
+ STATIC EFI_EVENT mEbsEvent __attribute__((unused)) = NULL;
++/* Diagnostic: periodic log flusher. The driver is dispatched early (APRIORI,
++   right after TimerDxe) so that when a later DXE driver takes a fatal data
++   abort, the exception handler's DEBUG dump (ESR/FAR/ELR/backtrace) reaches
++   the rawdump ring within one timer period instead of never. */
++STATIC EFI_EVENT mFlushTimerEvent = NULL;
++STATIC UINTN    mFlushCount = 0;
++
++#define OPD2513_FLUSH_PERIOD_S  2
++
++STATIC
++VOID
++EFIAPI
++OnPeriodicFlush (
++  IN EFI_EVENT  Event,
++  IN VOID       *Context
++  )
++{
++  /* Runs at TPL_CALLBACK from the timer dispatcher while boot services are
++     alive. FlushLogNow re-checks mGptRawdumpVerified on every call; a first
++     probe that failed simply costs a few MMIO reads per tick. */
++  if (!mGptRawdumpVerified) {
++    return;
++  }
++  mFlushCount++;
++  CHAR8  Tag[32];
++  AsciiSPrint (Tag, sizeof (Tag), "uefi-perf-%03u", (UINT32)mFlushCount);
++  (VOID)FlushLogNow (Tag, FALSE); /* keep ABL's UTRL list active, restore on return */
++}
+ 
+ /* Embedded FAT payload published as read-only BlockIo when appended after SILICIUM_UEFI.fd */
+ #define OPD2513_PAYLOAD_COOKIE_ADDR 0xC6C00000ULL
+@@ -1443,6 +1471,16 @@ Opd2513UfsLogEntry (
+                  &gEfiEventExitBootServicesGuid,
+                  &mEbsEvent
+                  );
++  }
++  /* Diagnostic flush timer: armed regardless of WriteOk. If the first flush
++     failed but the probe later succeeds (or never succeeds), we still want the
++     exception dump of a late crash on UFS — FlushLogNow re-verifies state. */
++  if (!EFI_ERROR (gBS->CreateEvent (EVT_TIMER | EVT_NOTIFY_SIGNAL, TPL_CALLBACK, OnPeriodicFlush, NULL, &mFlushTimerEvent))) {
++    if (!EFI_ERROR (gBS->SetTimer (mFlushTimerEvent, TimerPeriodic, (UINT64)OPD2513_FLUSH_PERIOD_S * 10000000ULL))) {
++      DEBUG ((EFI_D_WARN, "OPD2513UFSLOG: periodic log flush armed (%us, WriteOk=%u)\n", OPD2513_FLUSH_PERIOD_S, WriteOk));
++    }
++  }
++  if (WriteOk) {
+     if (!EFI_ERROR (gBS->CreateEvent (EVT_TIMER | EVT_NOTIFY_SIGNAL, TPL_CALLBACK, OnBdsWatchdogTimeout, NULL, &mWdtTimerEvent))) {
+       /* 25 seconds (in 100ns ticks) fallback watchdog if BDS/DarwinBoot stalls before ExitBootServices */
+       (VOID)gBS->SetTimer (mWdtTimerEvent, TimerRelative, 250000000ULL);
+diff --git a/Platforms/OnePlus/icelandPkg/Include/APRIORI.inc b/Platforms/OnePlus/icelandPkg/Include/APRIORI.inc
+index 6eb684e..de44a28 100644
+--- a/Platforms/OnePlus/icelandPkg/Include/APRIORI.inc
++++ b/Platforms/OnePlus/icelandPkg/Include/APRIORI.inc
+@@ -10,6 +10,12 @@ APRIORI DXE {
+   INF ArmPkg/Drivers/ArmGicDxe/ArmGicDxe.inf
+   INF EmbeddedPkg/MetronomeDxe/MetronomeDxe.inf
+   INF ArmPkg/Drivers/TimerDxe/TimerDxe.inf
++
++  /* Diagnostic: run the UFS log dumper early (after TimerDxe, before the
++     UniXNU/DarwinBoot dispatch window where the on-device data abort fires)
++     so its periodic flusher persists every later DEBUG line — including the
++     exception handler's FAR/ELR dump — to rawdump within 2 s of the crash. */
++  INF Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.inf
+   INF MdeModulePkg/Universal/ResetSystemRuntimeDxe/ResetSystemRuntimeDxe.inf
+ 
+   INF MdeModulePkg/Universal/Disk/DiskIoDxe/DiskIoDxe.inf
+@@ -38,5 +44,4 @@ APRIORI DXE {
+   INF UniXNUPkg/Driver/AdvancedLogDxe/AdvancedLogDxe.inf
+   INF UniXNUPkg/Driver/UniXNUDxe/UniXNUDxe.inf
+   INF DarwinBootPkg/Driver/DarwinBoot.inf
+-  INF Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.inf
+ }
