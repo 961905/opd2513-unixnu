@@ -94,12 +94,17 @@ jobs:
       #     link in the include chain: IOHIDFamily hid/IOHIDDevice.h:38 includes
       #     <HIDDriverKit/IOHIDDevice.h>; Run 22 died there after IOGraphicsTypes was
       #     fixed. Vendored from the SDK's Kernel.framework, 7 files.)
+      #   inputs/gpu-fw/gen80200_{aqe.fw,gmu.bin,sqe.fw,zap.mbn}          (same private firmware
+      #     repo, gpu-fw/: adb pull /vendor/firmware/ from this OPD2513 at OTA
+      #     11.A.37. build-iceland-adreno840.py embeds these blobs; Run 33 died
+      #     on the missing gmu.bin. fix-iceland-gpu-pins.py re-pins gmu/zap to
+      #     this unit's hashes - the author's 11.A.38 pins have no public copy.)
       - name: Checkout companion repos for device package scripts
         env:
           FW_REPO_TOKEN: ${{ secrets.FW_REPO_TOKEN }}
         run: |
           set -e
-          mkdir -p "$GITHUB_WORKSPACE/checkouts/UniXNU/drivers" "$GITHUB_WORKSPACE/inputs/touch-fw" "$GITHUB_WORKSPACE/inputs/headers"
+          mkdir -p "$GITHUB_WORKSPACE/checkouts/UniXNU/drivers" "$GITHUB_WORKSPACE/inputs/touch-fw" "$GITHUB_WORKSPACE/inputs/headers" "$GITHUB_WORKSPACE/inputs/gpu-fw"
           git -c http.version=HTTP/1.1 clone --recursive \
             "https://github.com/UniXNU/UniXNU-sheng" "$GITHUB_WORKSPACE/checkouts/UniXNU-sheng"
           git -c http.version=HTTP/1.1 clone --depth 1 \
@@ -118,8 +123,13 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/inputs/headers/HIDDriverKit"
           cp /tmp/opd2513-firmware/headers/HIDDriverKit/* \
              "$GITHUB_WORKSPACE/inputs/headers/HIDDriverKit/"
+          cp /tmp/opd2513-firmware/gpu-fw/gen80200_aqe.fw \
+             /tmp/opd2513-firmware/gpu-fw/gen80200_gmu.bin \
+             /tmp/opd2513-firmware/gpu-fw/gen80200_sqe.fw \
+             /tmp/opd2513-firmware/gpu-fw/gen80200_zap.mbn \
+             "$GITHUB_WORKSPACE/inputs/gpu-fw/"
           rm -rf /tmp/opd2513-firmware
-          ls -la "$GITHUB_WORKSPACE/inputs/touch-fw/" "$GITHUB_WORKSPACE/inputs/headers/"
+          ls -la "$GITHUB_WORKSPACE/inputs/touch-fw/" "$GITHUB_WORKSPACE/inputs/headers/" "$GITHUB_WORKSPACE/inputs/gpu-fw/"
 
       - name: Probe build entrypoints
         id: probe
@@ -317,6 +327,14 @@ jobs:
           # the stock fetcher re-checks everything in --offline mode.
           python3 "$GITHUB_WORKSPACE/self/ci-overrides/scripts/fetch-qcomiris-deps.py" \
             "$GITHUB_WORKSPACE/checkouts/UniXNU-sheng"
+          # build-iceland-adreno840.py embeds the four gen80200 GPU blobs
+          # from inputs/gpu-fw against hard-coded SHA-256 pins (Run 33
+          # "FATAL: Missing GPU firmware"). The author's pins are stock
+          # 11.A.38; aqe/sqe match this device byte for byte, gmu/zap are
+          # per-OTA builds (ours: 11.A.37) with no public copy. Re-pin to
+          # this unit's extraction before the archive step runs.
+          python3 "$GITHUB_WORKSPACE/self/ci-overrides/scripts/fix-iceland-gpu-pins.py" \
+            "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland"
           ./unixnu defconfig iceland_macos_defconfig -D ../UniXNU-iceland
           ./unixnu fetch
           ./unixnu tree -D ../UniXNU-iceland
