@@ -696,7 +696,11 @@ jobs:
           git -c http.version=HTTP/1.1 clone --no-tags \
             "https://github.com/zhangxucheng018/NativeMetal.git" "$RUNNER_TEMP/NativeMetal"
           git -C "$RUNNER_TEMP/NativeMetal" checkout --detach 5620c1960cfd2d2fb6588a87cbf409ea61e52134
-          grep -m1 "0x44050a01" "$RUNNER_TEMP/NativeMetal/schema/rust/src/resource.rs"
+          # chip id: the fork writes it Rust-style with digit separators and
+          # uppercase hex in .rs (0x4405_0A01) and lowercase plain in
+          # resource_contract.h (0x44050a01) — accept either, case-insensitive.
+          grep -m1 -iE "0x4405_?0a01" "$RUNNER_TEMP/NativeMetal/schema/rust/src/resource.rs" \
+            || grep -m1 -i "0x44050a01" "$RUNNER_TEMP/NativeMetal/schema/include/native_metal/resource_contract.h"
           echo "NATIVE_METAL_DIR=$RUNNER_TEMP/NativeMetal" >> "$GITHUB_ENV"
 
       - name: Checkout UniXNU framework

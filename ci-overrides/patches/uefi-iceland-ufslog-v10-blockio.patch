@@ -1,6 +1,18 @@
 diff --git a/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c b/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c
 --- a/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c
 +++ b/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c
+@@ -129,10 +129,10 @@
+    register access), does the death point move?
+    - same ~61 s timer channel  -> UfsLog's UFS path is ALSO innocent; the
+      fault is in the shared DXE dispatch environment itself;
+    - later death / BDS reached -> UfsLog's UFS programming was the culprit. */
+-#define OPD2513_V9_GUARDIAN_ONLY  1
++#define OPD2513_V9_GUARDIAN_ONLY  0
+ /* v7 timing discrimination: the fallback timer (UEFI alive) fires at 40 s, the
+    Core-5 Guardian (CPU died) at 90 s — a 50 s gap that the unattended stopwatch
+    (fastboot boot -> adb back) resolves unambiguously; no screen reading needed. */
+ #define OPD2513_V6_FALLBACK_SEC  40ULL
+ #define OPD2513_V7_GUARDIAN_SEC  90ULL
 @@ -240,9 +240,188 @@
                    );
    DEBUG ((EFI_D_WARN, "OPD2513PAYLOAD: published BlockIo at 0x%llx (%llu MiB) -> %r\n",
@@ -190,9 +202,12 @@ diff --git a/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLog
  inline
  UINT32
  UfsRd (
-@@ -1406,6 +1585,11 @@
+@@ -1558,9 +1865,14 @@
+         UfsWr (REG_UTRLRSR, mSavedUtrlrsr);
+       }
      }
    }
+ #endif
  
 +  /* v10: geometry is verified and the ABL list is restored — publish the whole
 +     LUN as a read-only BlockIo. BDS boot options for Internal Storage resolve
