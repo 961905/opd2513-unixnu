@@ -1,0 +1,51 @@
+diff --git a/cpp/pm4-a740/src/emitter.cpp b/cpp/pm4-a740/src/emitter.cpp
+--- a/cpp/pm4-a740/src/emitter.cpp
++++ b/cpp/pm4-a740/src/emitter.cpp
+@@ -7930,6 +7930,8 @@
+     g_pm4_last_tag = "none";
+     g_pm4_has_rp = false;
+ 
++#if defined(__EXCEPTIONS) && __EXCEPTIONS
+     try {
++#endif
+         nm::pm4::IbLimits limits{};
+         if (config) {
+@@ -8020,13 +8022,15 @@
+             trim_tls_emit_batch(batch);
+             return NM_EMIT_ERR_OUT_OF_CAPACITY;
+         }
+         trim_tls_emit_batch(batch);
+         return NM_EMIT_OK;
++#if defined(__EXCEPTIONS) && __EXCEPTIONS
+     } catch (const std::bad_alloc &) {
+         if (!borrow_tls) nm_pm4_a740_result_free(out_result);
+         return NM_EMIT_ERR_OUT_OF_CAPACITY;
+     } catch (...) {
+         if (!borrow_tls) nm_pm4_a740_result_free(out_result);
+         return NM_EMIT_ERR_INVALID_ARGUMENT;
+     }
++#endif
+ }
+@@ -8149,6 +8151,8 @@
+         return NM_EMIT_FAIL(NM_EMIT_ERR_INVALID_ARGUMENT);
+     }
+     *out_word_count = 0u;
++#if defined(__EXCEPTIONS) && __EXCEPTIONS
+     try {
++#endif
+         nm::pm4::IbLimits lim{};
+         lim.max_segments = 1;
+@@ -8172,11 +8174,13 @@
+             return NM_EMIT_ERR_OUT_OF_CAPACITY;
+         }
+         std::memcpy(out_words, batch.words.data(), static_cast<size_t>(cnt) * sizeof(uint32_t));
+         *out_word_count = cnt;
+         return NM_EMIT_OK;
++#if defined(__EXCEPTIONS) && __EXCEPTIONS
+     } catch (const std::bad_alloc &) {
+         return NM_EMIT_ERR_OUT_OF_CAPACITY;
+     } catch (...) {
+         return NM_EMIT_FAIL(NM_EMIT_ERR_INVALID_ARGUMENT);
+     }
++#endif
+ }

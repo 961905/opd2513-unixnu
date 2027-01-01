@@ -701,6 +701,17 @@ jobs:
           # resource_contract.h (0x44050a01) — accept either, case-insensitive.
           grep -m1 -iE "0x4405_?0a01" "$RUNNER_TEMP/NativeMetal/schema/rust/src/resource.rs" \
             || grep -m1 -i "0x44050a01" "$RUNNER_TEMP/NativeMetal/schema/include/native_metal/resource_contract.h"
+          # Run 69 verdict: the fork's pm4-a740/src/emitter.cpp has two bare
+          # try/catch chains that upstream 7b8620c wraps in
+          # #if defined(__EXCEPTIONS) && __EXCEPTIONS (the sandwich form) —
+          # the fork lost those guards, and build-native-metal-plugin.py
+          # compiles with -fno-exceptions -Werror, so 'cannot use try with
+          # exceptions disabled' killed the NativeAdrenoMetal host build.
+          # Re-apply the upstream guards (verified locally: CLEAN under the
+          # exact CI flags incl. -Werror).
+          git -C "$RUNNER_TEMP/NativeMetal" apply \
+            "$GITHUB_WORKSPACE/self/ci-overrides/patches/nm-exceptions-guard.patch"
+          grep -n '__EXCEPTIONS' "$RUNNER_TEMP/NativeMetal/cpp/pm4-a740/src/emitter.cpp"
           echo "NATIVE_METAL_DIR=$RUNNER_TEMP/NativeMetal" >> "$GITHUB_ENV"
 
       - name: Checkout UniXNU framework
