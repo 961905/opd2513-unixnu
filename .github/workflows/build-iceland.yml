@@ -391,26 +391,26 @@ jobs:
           # driver alive before the crash window, the exception FAR/ELR dump
           # lands on UFS within 2 s; read back from Android with root dd
           # (rawdump first 8 MiB is the owner-approved region).
-          # v5 heartbeat result (2027-01-01): died into the SAME ArmCpuDxe ASSERT
-          # as Run 39/40 with ZERO heartbeats printed — UfsLog is fully exonerated
-          # (probe-only path active, wrote nothing, crash byte-identical to builds
-          # where UfsLog never ran at all). Culprit = one of the four UniXNU
-          # payload drivers dispatched after SimpleFbDxe.
-          # v6 bisect + auto-recovery (OPD2513_V6_BISECT=1):
-          # (a) drops UniXNUDxe + DarwinBoot from APRIORI/FDF (keeps
-          #     UniXNURamDiskDxe + AdvancedLogDxe) — clean halves split;
-          # (b) arms a 40 s Core-5 PSCI Guardian + fallback timer in UfsLog
-          #     entry: whether the boot crashes into the ASSERT dead-loop or
-          #     stalls, the device RESETS BACK TO ANDROID BY ITSELF; rawdump
-          #     persists and adb pulls it — diagnosis loop fully unattended.
-          # Readout: no crash, BDS menu appears => UniXNUDxe/DarwinBoot guilty;
-          # same ASSERT again => culprit in RamDisk/AdvLog, bisect continues.
+          # v6 result (2027-01-01): auto-recovery loop WORKS — 74.2 s boot-to-Android
+          # unattended. But the timing (~47-50 s UEFI phase) sits between the 40 s
+          # fallback timer (alive) and the 50 s Guardian (crashed) — ambiguous.
+          # v7 timing discrimination (screen reading NOT required):
+          # - fallback timer stays 40 s; its callback prints "V7 TIMER RESET (UEFI
+          #   ALIVE)" and holds it 3 s before resetting (camera-catchable);
+          # - Guardian moves to 90 s — a 50 s end-to-end gap the stopwatch resolves;
+          # - heartbeat armed at the DRIVER ENTRY TOP with a 100 ms period: every
+          #   tick = 100 ms proven survival; where ticks stop = death point at
+          #   100 ms resolution (the ASSERT dump freezes the console when it hits).
+          # Readout (fastboot boot -> adb back): ~44 s => UEFI ALIVE past the old
+          # death point (crash was UfsLog-write-path, now bypassed — investigate
+          # payload handoff); ~94 s => still crashing => culprit in RamDisk/AdvLog
+          # or elsewhere; tick count x 100 ms gives the exact survival window.
           git -C "$GITHUB_WORKSPACE/checkouts/uefi-iceland" apply \
-            "$GITHUB_WORKSPACE/self/ci-overrides/patches/uefi-iceland-ufslog-v6-bisect.patch"
-          grep -n 'OPD2513_V6_BISECT  1' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c"
-          grep -n 'v6 fallback reset armed' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c"
+            "$GITHUB_WORKSPACE/self/ci-overrides/patches/uefi-iceland-ufslog-v7-timing.patch"
+          grep -n 'OPD2513_V7_GUARDIAN_SEC  90ULL' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c"
+          grep -n 'v7 fast heartbeat armed' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c"
+          grep -n 'V7 TIMER RESET (UEFI ALIVE)' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c"
           grep -n 'OPD2513_V6_BISECT              = 1' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/iceland.dsc"
-          grep -n 'OnHeartbeatTick' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c"
           grep -n 'Opd2513UfsLogDxe' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Include/APRIORI.inc"
           grep -n 'High_RAM' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Library/MemoryMapLib/MemoryMapLib.c"
 
