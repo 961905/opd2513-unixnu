@@ -394,22 +394,23 @@ jobs:
           # v6 result (2027-01-01): auto-recovery loop WORKS — 74.2 s boot-to-Android
           # unattended. But the timing (~47-50 s UEFI phase) sits between the 40 s
           # fallback timer (alive) and the 50 s Guardian (crashed) — ambiguous.
-          # v7 timing discrimination (screen reading NOT required):
-          # - fallback timer stays 40 s; its callback prints "V7 TIMER RESET (UEFI
-          #   ALIVE)" and holds it 3 s before resetting (camera-catchable);
-          # - Guardian moves to 90 s — a 50 s end-to-end gap the stopwatch resolves;
-          # - heartbeat armed at the DRIVER ENTRY TOP with a 100 ms period: every
-          #   tick = 100 ms proven survival; where ticks stop = death point at
-          #   100 ms resolution (the ASSERT dump freezes the console when it hits).
-          # Readout (fastboot boot -> adb back): ~44 s => UEFI ALIVE past the old
-          # death point (crash was UfsLog-write-path, now bypassed — investigate
-          # payload handoff); ~94 s => still crashing => culprit in RamDisk/AdvLog
-          # or elsewhere; tick count x 100 ms gives the exact survival window.
+          # v7 verdict (2027-01-01, two independent boots): 113.5 s / 116.0 s
+          # boot-to-adb BOTH match the 90 s Guardian channel — UEFI still crashes
+          # at the old death point even with UniXNUDxe+DarwinBoot removed (their
+          # strings are x0 in the v6 FD). rawdump header still the OLD uefi-ufs-v3
+          # (the 40 s timer callback never ran). So: culprit is RamDisk/AdvLog,
+          # OR outside the four UniXNU drivers entirely.
+          # v8 extreme bisect: APRIORI/FDF keep ONLY Opd2513UfsLogDxe past the
+          # console stack — all four UniXNU payload drivers are OUT (V6_BISECT=1
+          # now means "strip everything UniXNU").
+          # Readout (stopwatch, unattended): ~44 s => crash GONE, RamDisk/AdvLog
+          # guilty (bisect those two next); ~94 s => all four innocent, the fault
+          # is elsewhere in the DXE dispatch environment (console stack, BdsDxe,
+          # or UfsLog's own tail interacting with dispatch).
           git -C "$GITHUB_WORKSPACE/checkouts/uefi-iceland" apply \
-            "$GITHUB_WORKSPACE/self/ci-overrides/patches/uefi-iceland-ufslog-v7-timing.patch"
-          grep -n 'OPD2513_V7_GUARDIAN_SEC  90ULL' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c"
+            "$GITHUB_WORKSPACE/self/ci-overrides/patches/uefi-iceland-ufslog-v8-extreme.patch"
           grep -n 'v7 fast heartbeat armed' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c"
-          grep -n 'V7 TIMER RESET (UEFI ALIVE)' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c"
+          grep -n 'OPD2513_V7_GUARDIAN_SEC  90ULL' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c"
           grep -n 'OPD2513_V6_BISECT              = 1' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/iceland.dsc"
           grep -n 'Opd2513UfsLogDxe' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Include/APRIORI.inc"
           grep -n 'High_RAM' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Library/MemoryMapLib/MemoryMapLib.c"
