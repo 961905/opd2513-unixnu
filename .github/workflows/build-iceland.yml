@@ -391,18 +391,25 @@ jobs:
           # driver alive before the crash window, the exception FAR/ELR dump
           # lands on UFS within 2 s; read back from Android with root dd
           # (rawdump first 8 MiB is the owner-approved region).
-          # v5 heartbeat (2027-01-01, after the v4 isolation boot): v4 (probe-only,
-          # no UFS write) still died to a black screen with no BDS menu — but with the
-          # write path gone there was NO clock, so "died at +5.5 s again" and
-          # "survived UEFI and stalled at the payload handoff" were indistinguishable.
-          # v5 = the same v4 isolation PLUS a 1 s ConOut heartbeat (OPD2513TICK n):
-          # the screen itself shows the survival time. Ticks stopping before ~5 =>
-          # the death point is unchanged (culprit is next APRIORI driver); ticks
-          # running past 6-8 s or a BDS menu appearing => the v2/v3 fault WAS the
-          # UfsLog UFS write/restore path and the boot now gets further.
+          # v5 heartbeat result (2027-01-01): died into the SAME ArmCpuDxe ASSERT
+          # as Run 39/40 with ZERO heartbeats printed — UfsLog is fully exonerated
+          # (probe-only path active, wrote nothing, crash byte-identical to builds
+          # where UfsLog never ran at all). Culprit = one of the four UniXNU
+          # payload drivers dispatched after SimpleFbDxe.
+          # v6 bisect + auto-recovery (OPD2513_V6_BISECT=1):
+          # (a) drops UniXNUDxe + DarwinBoot from APRIORI/FDF (keeps
+          #     UniXNURamDiskDxe + AdvancedLogDxe) — clean halves split;
+          # (b) arms a 40 s Core-5 PSCI Guardian + fallback timer in UfsLog
+          #     entry: whether the boot crashes into the ASSERT dead-loop or
+          #     stalls, the device RESETS BACK TO ANDROID BY ITSELF; rawdump
+          #     persists and adb pulls it — diagnosis loop fully unattended.
+          # Readout: no crash, BDS menu appears => UniXNUDxe/DarwinBoot guilty;
+          # same ASSERT again => culprit in RamDisk/AdvLog, bisect continues.
           git -C "$GITHUB_WORKSPACE/checkouts/uefi-iceland" apply \
-            "$GITHUB_WORKSPACE/self/ci-overrides/patches/uefi-iceland-ufslog-v5-heartbeat.patch"
-          grep -n 'OPD2513_V4_ENABLE_WRITE 0' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c"
+            "$GITHUB_WORKSPACE/self/ci-overrides/patches/uefi-iceland-ufslog-v6-bisect.patch"
+          grep -n 'OPD2513_V6_BISECT  1' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c"
+          grep -n 'v6 fallback reset armed' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c"
+          grep -n 'OPD2513_V6_BISECT              = 1' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/iceland.dsc"
           grep -n 'OnHeartbeatTick' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c"
           grep -n 'Opd2513UfsLogDxe' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Include/APRIORI.inc"
           grep -n 'High_RAM' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Library/MemoryMapLib/MemoryMapLib.c"
@@ -511,8 +518,16 @@ jobs:
           cp "$target/kernel/kernel.macho" "$GITHUB_WORKSPACE/artifacts-kernel/"
           cp "$target/kernel/kernel.macho.json" "$GITHUB_WORKSPACE/artifacts-kernel/" 2>/dev/null || true
           mkdir -p "$GITHUB_WORKSPACE/artifacts-kernel/Adreno740"
-          cp "$GITHUB_WORKSPACE/out/iceland/macos-27.3-26C5035r/iceland_macos/tree/drivers/Adreno740/NativeAdrenoABI.h" \
-             "$GITHUB_WORKSPACE/artifacts-kernel/Adreno740/"
+          # kernel.macho is the deliverable; the ABI header only matters when the
+          # soc tree actually produced it (baseline-link builds may stop before
+          # drivers are staged). Missing header must NOT fail the firmware job —
+          # boot.img is already packed and uploaded by this point.
+          if [ -f "$GITHUB_WORKSPACE/out/iceland/macos-27.3-26C5035r/iceland_macos/tree/drivers/Adreno740/NativeAdrenoABI.h" ]; then
+            cp "$GITHUB_WORKSPACE/out/iceland/macos-27.3-26C5035r/iceland_macos/tree/drivers/Adreno740/NativeAdrenoABI.h" \
+               "$GITHUB_WORKSPACE/artifacts-kernel/Adreno740/"
+          else
+            echo "WARNING: NativeAdrenoABI.h not staged (kernel build stopped early) — continuing without it" >&2
+          fi
           ls -la "$GITHUB_WORKSPACE/artifacts-kernel/"
 
       - name: Upload kernel handoff
