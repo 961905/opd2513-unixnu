@@ -1,8 +1,8 @@
 diff --git a/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c b/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c
-index 166ee09..4426070 100644
+index 166ee09..44cb6aa 100644
 --- a/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c
 +++ b/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c
-@@ -102,6 +102,34 @@ STATIC UINT64   mTotalBlocks = 0;
+@@ -102,6 +102,36 @@ STATIC UINT64   mTotalBlocks = 0;
  STATIC UINT32   mBlockSize = 0;
  STATIC EFI_EVENT mWdtTimerEvent __attribute__((unused)) = NULL;
  STATIC EFI_EVENT mEbsEvent __attribute__((unused)) = NULL;
@@ -14,6 +14,8 @@ index 166ee09..4426070 100644
 +STATIC UINTN    mFlushCount = 0;
 +
 +#define OPD2513_FLUSH_PERIOD_S  2
++
++STATIC BOOLEAN FlushLogNow (IN CONST CHAR8 *Tag, IN BOOLEAN UseOwnListNow);
 +
 +STATIC
 +VOID
@@ -37,7 +39,7 @@ index 166ee09..4426070 100644
  
  /* Embedded FAT payload published as read-only BlockIo when appended after SILICIUM_UEFI.fd */
  #define OPD2513_PAYLOAD_COOKIE_ADDR 0xC6C00000ULL
-@@ -1443,6 +1471,16 @@ Opd2513UfsLogEntry (
+@@ -1443,6 +1473,16 @@ Opd2513UfsLogEntry (
                   &gEfiEventExitBootServicesGuid,
                   &mEbsEvent
                   );
