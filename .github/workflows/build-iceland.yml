@@ -407,9 +407,23 @@ jobs:
           # guilty (bisect those two next); ~94 s => all four innocent, the fault
           # is elsewhere in the DXE dispatch environment (console stack, BdsDxe,
           # or UfsLog's own tail interacting with dispatch).
+          # v9 guardian-only bisect (2027-01-02, on top of v8): the v8 verdict
+          # (61.3 s fallback-timer channel, four UniXNU drivers OUT) proved the
+          # four UniXNU payload drivers innocent AND moved the death EARLIER
+          # than the v7 full build (Guardian 90 s window never reached). The
+          # remaining shared suspect inside UfsLog is its own UFS programming
+          # (UTRLBA reprogram + SCSI probes + DMA allocs). v9 keeps UfsLog in
+          # the FV/APRIORI but its entry now returns right after arming the
+          # three judgment channels (100 ms heartbeat / 40 s timer / 90 s
+          # Core-5 Guardian) — ZERO UFS register access.
+          # Readout (stopwatch): ~61 s again => UfsLog's UFS path is also
+          # innocent, the fault is in the shared DXE dispatch environment;
+          # significantly later / BDS reached => UfsLog's UFS programming was
+          # the culprit all along.
           git -C "$GITHUB_WORKSPACE/checkouts/uefi-iceland" apply \
-            "$GITHUB_WORKSPACE/self/ci-overrides/patches/uefi-iceland-ufslog-v8-extreme.patch"
-          grep -n 'v7 fast heartbeat armed' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c"
+            "$GITHUB_WORKSPACE/self/ci-overrides/patches/uefi-iceland-ufslog-v9-guardian-only.patch"
+          grep -n 'OPD2513_V9_GUARDIAN_ONLY  1' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c"
+          grep -n 'v9 guardian-only mode' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c"
           grep -n 'OPD2513_V7_GUARDIAN_SEC  90ULL' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c"
           grep -n 'OPD2513_V6_BISECT              = 1' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/iceland.dsc"
           grep -n 'Opd2513UfsLogDxe' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Include/APRIORI.inc"

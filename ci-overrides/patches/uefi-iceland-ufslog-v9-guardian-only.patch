@@ -1,0 +1,290 @@
+diff --git a/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c b/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c
+index 166ee09..d095940 100644
+--- a/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c
++++ b/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c
+@@ -102,6 +102,107 @@ STATIC UINT64   mTotalBlocks = 0;
+ STATIC UINT32   mBlockSize = 0;
+ STATIC EFI_EVENT mWdtTimerEvent __attribute__((unused)) = NULL;
+ STATIC EFI_EVENT mEbsEvent __attribute__((unused)) = NULL;
++/* Diagnostic: periodic log flusher. The driver is dispatched early (APRIORI,
++   right after TimerDxe) so that when a later DXE driver takes a fatal data
++   abort, the exception handler's DEBUG dump (ESR/FAR/ELR/backtrace) reaches
++   the rawdump ring within one timer period instead of never. */
++STATIC EFI_EVENT mFlushTimerEvent __attribute__((unused)) = NULL;
++STATIC UINTN    mFlushCount __attribute__((unused)) = 0;
++
++#define OPD2513_FLUSH_PERIOD_S  2
++/* v4 isolation experiment: 0 = probe only (no UFS write, no restore, no timers, no EBS hook) */
++#define OPD2513_V4_ENABLE_WRITE 0
++/* v6 bisect experiment (DSC-passed): 1 = APRIORI/FDF drop UniXNUDxe+DarwinBoot
++   (Run 39/40/47 proved the +5.5 s data abort happens with UfsLog probe-only too,
++   so the culprit is one of the four UniXNU payload drivers after SimpleFbDxe).
++   v6 also arms a 40 s Core-5 PSCI fallback: if the boot still dies into the
++   ASSERT dead-loop, Core-5 resets the device back to Android automatically —
++   no more manual power-cycle; the rawdump log survives for adb pickup. */
++#define OPD2513_V6_BISECT  1
++/* v9 guardian-only experiment: 1 = skip the ENTIRE UFS probe/write path. The
++   v8 verdict (2027-01-02, 61.3 s fallback-timer channel) proved all four
++   UniXNU payload drivers are innocent AND that the death moved EARLIER than
++   the v7 full build (Guardian window never reached). Remaining suspects are
++   the shared DXE early stack and UfsLog's own UFS programming (UTRLBA
++   reprogram, SCSI commands, DMA allocs). v9 answers: with UfsLog reduced to
++   a pure Guardian carrier (heartbeat + 40 s timer + 90 s Guardian, ZERO UFS
++   register access), does the death point move?
++   - same ~61 s timer channel  -> UfsLog's UFS path is ALSO innocent; the
++     fault is in the shared DXE dispatch environment itself;
++   - later death / BDS reached -> UfsLog's UFS programming was the culprit. */
++#define OPD2513_V9_GUARDIAN_ONLY  1
++/* v7 timing discrimination: the fallback timer (UEFI alive) fires at 40 s, the
++   Core-5 Guardian (CPU died) at 90 s — a 50 s gap that the unattended stopwatch
++   (fastboot boot -> adb back) resolves unambiguously; no screen reading needed. */
++#define OPD2513_V6_FALLBACK_SEC  40ULL
++#define OPD2513_V7_GUARDIAN_SEC  90ULL
++
++STATIC BOOLEAN FlushLogNow (IN CONST CHAR8 *Tag, IN BOOLEAN UseOwnListNow);
++
++/* Stage-4 helper: flush once right now from the entry point context. Each
++   checkpoint's tag lands in the rawdump header, so the on-device log shows
++   exactly how far the driver got before the next DXE dispatch died. */
++STATIC
++VOID
++__attribute__((unused))
++FlushEntryCheckpoint (
++  IN CONST CHAR8  *Tag
++  )
++{
++  if (mGptRawdumpVerified) {
++    (VOID)FlushLogNow (Tag, FALSE);
++  }
++}
++
++STATIC
++VOID
++EFIAPI
++__attribute__((unused))
++OnPeriodicFlush (
++  IN EFI_EVENT  Event,
++  IN VOID       *Context
++  )
++{
++  /* Runs at TPL_CALLBACK from the timer dispatcher while boot services are
++     alive. FlushLogNow re-checks mGptRawdumpVerified on every call; a first
++     probe that failed simply costs a few MMIO reads per tick. */
++  if (!mGptRawdumpVerified) {
++    return;
++  }
++  mFlushCount++;
++  CHAR8  Tag[32];
++  AsciiSPrint (Tag, sizeof (Tag), "uefi-perf-%03u", (UINT32)mFlushCount);
++  DEBUG ((EFI_D_WARN, "OPD2513UFSLOG: periodic flush #%u\n", (UINT32)mFlushCount));
++  (VOID)FlushLogNow (Tag, FALSE); /* keep ABL's UTRL list active, restore on return */
++}
++
++/* v5 heartbeat: prints OPD2513TICK <n> on the text console so the on-screen
++   survival time directly bisects the crash window without any UFS write
++   traffic (the v4 probe-only mode stays; the tick touches only SimpleFb/serial
++   through gST->ConOut). v7: armed at the TOP of the driver entry with a 100 ms
++   period — the first frame lands 100 ms after dispatch, so even a crash right
++   after the probe leaves several visible ticks, and each tick is a 100 ms
++   precision timestamp of the survival window. */
++STATIC EFI_EVENT mTickTimerEvent __attribute__((unused)) = NULL;
++STATIC UINTN    mTickCount __attribute__((unused)) = 0;
++
++STATIC
++VOID
++EFIAPI
++__attribute__((unused))
++OnHeartbeatTick (
++  IN EFI_EVENT  Event,
++  IN VOID       *Context
++  )
++{
++  mTickCount++;
++  CHAR16  Line[48];
++  UnicodeSPrint (Line, sizeof (Line), L"OPD2513TICK %03u\r\n", (UINT32)mTickCount);
++  if ((gST != NULL) && (gST->ConOut != NULL)) {
++    (VOID)gST->ConOut->OutputString (gST->ConOut, Line);
++  }
++  DEBUG ((EFI_D_WARN, "OPD2513UFSLOG: heartbeat tick #%u\n", (UINT32)mTickCount));
++}
+ 
+ /* Embedded FAT payload published as read-only BlockIo when appended after SILICIUM_UEFI.fd */
+ #define OPD2513_PAYLOAD_COOKIE_ADDR 0xC6C00000ULL
+@@ -737,6 +838,7 @@ CheckUtf16NameEq (
+ }
+ 
+ STATIC
++__attribute__((unused))
+ BOOLEAN
+ FlushLogNow (
+   IN CONST CHAR8  *Tag,
+@@ -1090,6 +1192,7 @@ PsciSmc4 (
+ }
+ 
+ STATIC
++__attribute__((unused))
+ BOOLEAN
+ ArmCore5PsciGuardian (
+   IN UINT64  TimeoutSec
+@@ -1196,9 +1299,16 @@ OnBdsWatchdogTimeout (
+   IN VOID       *Context
+   )
+ {
+-  DEBUG ((EFI_D_WARN, "OPD2513UFSLOG: BDS 25s watchdog fired -> flushing log and resetting to Android!\n"));
++  /* v7: mark the reset path on the TEXT CONSOLE before resetting. The screen
++     output STAYS VISIBLE for 3 full seconds (Stall below), so a photo after the
++     fact tells us WHICH path fired — timer (UEFI alive past the old death
++     point) vs Guardian (CPU died into the ASSERT dead-loop). */
++  if ((gST != NULL) && (gST->ConOut != NULL)) {
++    (VOID)gST->ConOut->OutputString (gST->ConOut, L"\r\n*** V7 TIMER RESET (UEFI ALIVE) ***\r\n");
++  }
++  DEBUG ((EFI_D_WARN, "OPD2513UFSLOG: v7 fallback timer fired -> UEFI was ALIVE -> resetting to Android!\n"));
+   (VOID)FlushLogNow ("uefi-bds-wdt", TRUE);
+-  gBS->Stall (500000);
++  gBS->Stall (3000000); /* keep the marker on screen for 3 s */
+   gRT->ResetSystem (EfiResetCold, EFI_SUCCESS, 0, NULL);
+ }
+ 
+@@ -1217,7 +1327,36 @@ Opd2513UfsLogEntry (
+   EFI_STATUS  Status;
+   UINT64      TotalBlocks;
+   UINT32      BlockSize;
+-  BOOLEAN     WriteOk;
++  BOOLEAN     WriteOk __attribute__((unused)); /* v4 isolation: set, read only under #if */
++
++  /* v7: FIRST thing the driver does — arm the 100 ms heartbeat. Every tick that
++     appears on screen is 100 ms of proven survival; where the ticks stop is the
++     death point, at 100 ms resolution, visible to a camera even if the screen
++     scrolls afterwards (the ASSERT dump freezes the console when it hits). */
++  if (!EFI_ERROR (gBS->CreateEvent (EVT_TIMER | EVT_NOTIFY_SIGNAL, TPL_CALLBACK, OnHeartbeatTick, NULL, &mTickTimerEvent))) {
++    if (!EFI_ERROR (gBS->SetTimer (mTickTimerEvent, TimerPeriodic, 1000000ULL))) { /* 100 ms */
++      DEBUG ((EFI_D_WARN, "OPD2513UFSLOG: v7 fast heartbeat armed (100ms, ConOut)\n"));
++    }
++  }
++
++#if OPD2513_V9_GUARDIAN_ONLY
++  /* v9: pure Guardian carrier — no UFS register access at all. All three
++     judgment channels (heartbeat on screen, 40 s timer reset, 90 s Core-5
++     Guardian) stay armed, but every UFS probe/program/SCSI/write path below
++     is skipped so the entry cannot be the one touching the controller. */
++  DEBUG ((EFI_D_WARN, "OPD2513UFSLOG: v9 guardian-only mode — UFS path skipped entirely\n"));
++  if (!EFI_ERROR (gBS->CreateEvent (EVT_TIMER | EVT_NOTIFY_SIGNAL, TPL_CALLBACK, OnBdsWatchdogTimeout, NULL, &mWdtTimerEvent))) {
++    if (!EFI_ERROR (gBS->SetTimer (mWdtTimerEvent, TimerRelative, OPD2513_V6_FALLBACK_SEC * 10000000ULL))) {
++      DEBUG ((EFI_D_WARN, "OPD2513UFSLOG: v9 fallback reset armed (%llu s)\n", OPD2513_V6_FALLBACK_SEC));
++    }
++  }
++  if (!ArmCore5PsciGuardian (OPD2513_V7_GUARDIAN_SEC)) {
++    DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG: v9 Guardian failed to arm — continuing without auto-recovery\n"));
++  } else {
++    DEBUG ((EFI_D_WARN, "OPD2513UFSLOG: v9 Guardian armed (%llu s)\n", OPD2513_V7_GUARDIAN_SEC));
++  }
++  return EFI_SUCCESS;
++#endif
+ 
+   /* Probe Qualcomm Gunyah EL2 Hardware Watchdog SMC availability */
+   mHwWdtStatus = GunyahWdtSmc (GH_WDT_STATUS, 0, 0);
+@@ -1384,17 +1523,32 @@ Opd2513UfsLogEntry (
+     );
+ 
+   /* Stage 4: Bounded write of OPD2513LOG01 header + full AdvancedLogger log into rawdump LBA 49736.. */
++  /* v4 ISOLATION EXPERIMENT: Run 43/44 forensics (2027-01-01) proved the device dies at
++     DXE-start + 5.52 s, right after the stage-4 flush returns with a verified header
++     (tag=uefi-ufs-v3, rawdump_verified=1) and before the entry-end checkpoint flush.
++     The only code shared by the v2 (Run 43) and v3 (Run 44) builds inside that window is
++     the UFS write path itself (UfsSyncCache / UTRL on ABL's list) and the restore below.
++     This build therefore skips EVERYTHING past the GPT check: no write, no UTRL restore,
++     no timers, no EBS hook. Outcome reads the next rawdump pull:
++     - boot reaches BDS / dies later  -> fault is in the skipped write/restore path;
++     - still dies at the same spot    -> culprit is another APRIORI driver. */
+   WriteOk = FALSE;
++  DEBUG ((EFI_D_WARN, "OPD2513UFSLOG: v4 isolation mode — probe only, no UFS write\n"));
++#if OPD2513_V4_ENABLE_WRITE
+   if (mGptRawdumpVerified) {
+-    WriteOk = FlushLogNow ("uefi-ufs-v3", FALSE);
++    WriteOk = FlushLogNow ("uefi-ufs-v4", FALSE);
+     if (WriteOk) {
+       DEBUG ((EFI_D_WARN, "OPD2513UFSLOG: PASS! Persisted DXE log to rawdump LBA %llu!\n", LOG_FIRST_LBA));
+     }
+   } else {
+     DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG: GPT/rawdump verification failed; refusing any UFS write.\n"));
+   }
++#endif
+ 
+-  /* Restore ABL UTRLBA before continuing or resetting */
++  /* Restore ABL UTRLBA before continuing or resetting.
++     v4 isolation: skipped — after the probe we issue no further commands, and ABL's
++     DXE/DarwinBoot UFS consumers re-program the controller queues themselves. */
++#if OPD2513_V4_ENABLE_WRITE
+   if (mUseOwnList) {
+     UfsWr (REG_UTRLRSR, 0);
+     if (mSavedUtrlba != 0) {
+@@ -1405,6 +1559,7 @@ Opd2513UfsLogEntry (
+       }
+     }
+   }
++#endif
+ 
+ #if defined(OPD2513_GUARDIAN_SELFTEST) && (OPD2513_GUARDIAN_SELFTEST == 1)
+   {
+@@ -1434,6 +1589,7 @@ Opd2513UfsLogEntry (
+     gRT->ResetSystem (EfiResetCold, EFI_SUCCESS, 0, NULL);
+   }
+ #else
++#if OPD2513_V4_ENABLE_WRITE
+   if (WriteOk) {
+     (VOID)gBS->CreateEventEx (
+                  EVT_NOTIFY_SIGNAL,
+@@ -1443,11 +1599,53 @@ Opd2513UfsLogEntry (
+                  &gEfiEventExitBootServicesGuid,
+                  &mEbsEvent
+                  );
++  }
++  /* Diagnostic flush timer: armed regardless of WriteOk. If the first flush
++     failed but the probe later succeeds (or never succeeds), we still want the
++     exception dump of a late crash on UFS — FlushLogNow re-verifies state. */
++  if (!EFI_ERROR (gBS->CreateEvent (EVT_TIMER | EVT_NOTIFY_SIGNAL, TPL_CALLBACK, OnPeriodicFlush, NULL, &mFlushTimerEvent))) {
++    if (!EFI_ERROR (gBS->SetTimer (mFlushTimerEvent, TimerPeriodic, 5000000ULL))) { /* 500 ms */
++      DEBUG ((EFI_D_WARN, "OPD2513UFSLOG: periodic log flush armed (500ms, WriteOk=%u)\n", WriteOk));
++    }
++  }
++  /* Checkpoint flush: everything up to here (driver probed, GPT verified, all
++     timers armed) is persisted before the DXE dispatcher runs the next driver.
++     The rawdump header tag tells us this point was reached; anything missing
++     from the saved log died after this line. */
++  FlushEntryCheckpoint ("uefi-ckpt-entry-end");
++  if (WriteOk) {
+     if (!EFI_ERROR (gBS->CreateEvent (EVT_TIMER | EVT_NOTIFY_SIGNAL, TPL_CALLBACK, OnBdsWatchdogTimeout, NULL, &mWdtTimerEvent))) {
+       /* 25 seconds (in 100ns ticks) fallback watchdog if BDS/DarwinBoot stalls before ExitBootServices */
+       (VOID)gBS->SetTimer (mWdtTimerEvent, TimerRelative, 250000000ULL);
+     }
+   }
++#else
++  /* v4 isolation mode: nothing below the probe is armed — no EBS hook, no flush
++     timer, no BDS watchdog. One DEBUG line so the next rawdump pull proves the
++     entry ran to completion. */
++  DEBUG ((EFI_D_WARN, "OPD2513UFSLOG: v4 isolation mode — entry end reached cleanly\n"));
++  /* v7: the heartbeat is armed at the entry TOP (100 ms period) — nothing to do here. */
++#if OPD2513_V6_BISECT
++  /* v6: automatic Android recovery. Run 47 (v5) died into the ArmCpuDxe ASSERT
++     dead-loop with zero heartbeats — same +5.5 s data abort as Run 39/40 where
++     UfsLog never even ran. Whatever happens next, make the device come back on
++     its own: if the normal path is alive, a plain timer resets to Android after
++     40 s (rawdump log already persisted by the periodic flusher); if the CPU
++     dies into the ASSERT dead-loop, the Core-5 Guardian (own core, own stack,
++     no UEFI dependencies) fires the PSCI reset instead. Either way the phone
++     re-enters Android and adb can pull the log — fully unattended loop. */
++  if (!EFI_ERROR (gBS->CreateEvent (EVT_TIMER | EVT_NOTIFY_SIGNAL, TPL_CALLBACK, OnBdsWatchdogTimeout, NULL, &mWdtTimerEvent))) {
++    if (!EFI_ERROR (gBS->SetTimer (mWdtTimerEvent, TimerRelative, OPD2513_V6_FALLBACK_SEC * 10000000ULL))) {
++      DEBUG ((EFI_D_WARN, "OPD2513UFSLOG: v6 fallback reset armed (%llu s)\n", OPD2513_V6_FALLBACK_SEC));
++    }
++  }
++  if (!ArmCore5PsciGuardian (OPD2513_V7_GUARDIAN_SEC)) {
++    DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG: v6 Guardian failed to arm — continuing without auto-recovery\n"));
++  } else {
++    DEBUG ((EFI_D_WARN, "OPD2513UFSLOG: v7 Guardian armed (%llu s) — ASSERT dead-loop now self-recovers\n", OPD2513_V7_GUARDIAN_SEC));
++  }
++#endif
++#endif
+ #endif
+ 
+   return EFI_SUCCESS;
