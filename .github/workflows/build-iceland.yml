@@ -578,6 +578,17 @@ jobs:
     timeout-minutes: 300
     needs: build
     steps:
+      - name: Free runner disk (OS.dmg + mesa builds need the headroom)
+        run: |
+          set -e
+          df -h / | tail -1
+          # Preinstalled Xcode payloads we never use: ~25 GB.
+          for x in Xcode_15.4 Xcode_16.2 Xcode_16.4 Xcode_26.2_GM_Seed; do
+            sudo rm -rf "/Applications/$x.app" 2>/dev/null || true
+          done
+          sudo rm -rf ~/Library/Developer/CoreSimulator ~/Library/Caches/Homebrew 2>/dev/null || true
+          df -h / | tail -1
+
       - name: Install build tools
         run: |
           set -e
@@ -769,6 +780,13 @@ jobs:
             <<< '{"name": "unixnu", "password": "password"}'
           sudo -n chown "$(id -u)" "$target/runtime/data.dbr"
           ls -la "$target/runtime/data.dbr"
+          # The AEA member + raw dmg + sparse seed together peak ~35 GB on a
+          # runner with ~70 GB free; the .aea and .json are re-derivable, so
+          # drop them once the plain dmg exists (Run 58: the job died minutes
+          # into the mesa build with the runner pulling the rug — disk pressure
+          # is the leading suspect).
+          rm -f "$UNIXNU_OUT"/ipsw/*/141-*.dmg.aea "$UNIXNU_OUT"/ipsw/*/141-*.dmg.aea.json
+          df -h / | tail -1
 
       - name: Build payload and pack the complete boot.img
         run: |
