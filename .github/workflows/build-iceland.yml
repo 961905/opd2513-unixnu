@@ -391,19 +391,19 @@ jobs:
           # driver alive before the crash window, the exception FAR/ELR dump
           # lands on UFS within 2 s; read back from Android with root dd
           # (rawdump first 8 MiB is the owner-approved region).
-          # v4 isolation experiment (Run 43/44 forensics, 2027-01-01): the device dies at
-          # DXE-start + 5.52 s AFTER the UfsLog stage-4 flush returned with a verified
-          # header (tag=uefi-ufs-v3, rawdump_verified=1) but BEFORE the entry-end
-          # checkpoint flush; v2 (Run 43) and v3 (Run 44) share the crash, so the fault
-          # is in the code both ran in that window — the UFS write/UTRL-restore path.
-          # This FULL patch (supersedes the v3 flush patch — contains all of it) sets
-          # OPD2513_V4_ENABLE_WRITE=0: probe only (INQUIRY/CAP16/GPT reads), no UFS
-          # write, no UTRL restore, no timers, no EBS hook. If the boot survives to
-          # BDS, the fault is the UfsLog write path; if it still dies at +5.5 s, the
-          # culprit is another APRIORI driver.
+          # v5 heartbeat (2027-01-01, after the v4 isolation boot): v4 (probe-only,
+          # no UFS write) still died to a black screen with no BDS menu — but with the
+          # write path gone there was NO clock, so "died at +5.5 s again" and
+          # "survived UEFI and stalled at the payload handoff" were indistinguishable.
+          # v5 = the same v4 isolation PLUS a 1 s ConOut heartbeat (OPD2513TICK n):
+          # the screen itself shows the survival time. Ticks stopping before ~5 =>
+          # the death point is unchanged (culprit is next APRIORI driver); ticks
+          # running past 6-8 s or a BDS menu appearing => the v2/v3 fault WAS the
+          # UfsLog UFS write/restore path and the boot now gets further.
           git -C "$GITHUB_WORKSPACE/checkouts/uefi-iceland" apply \
-            "$GITHUB_WORKSPACE/self/ci-overrides/patches/uefi-iceland-ufslog-v4-isolation.patch"
+            "$GITHUB_WORKSPACE/self/ci-overrides/patches/uefi-iceland-ufslog-v5-heartbeat.patch"
           grep -n 'OPD2513_V4_ENABLE_WRITE 0' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c"
+          grep -n 'OnHeartbeatTick' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c"
           grep -n 'Opd2513UfsLogDxe' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Include/APRIORI.inc"
           grep -n 'High_RAM' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Library/MemoryMapLib/MemoryMapLib.c"
 
