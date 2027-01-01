@@ -377,24 +377,39 @@ jobs:
           ls "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Resources/Scripts/mkbootimg.py"
           ls "$GITHUB_WORKSPACE/checkouts/uefi-iceland/BootShim/BootShim.S"
 
-      - name: Build package, firmware and pack boot.img
+      - name: Build firmware and pack boot.img
         run: |
           set -e
           cd "$GITHUB_WORKSPACE/checkouts/UniXNU"
           export UNIXNU_OUT="$GITHUB_WORKSPACE/out"
-          # The EDK II CLANGPDB toolchain resolves through the same cross LLVM the
-          # kernel pass built (clang + lld-link + llvm-lib + llvm-rc, slash-terminated
-          # prefix validated by firmware.preflight_toolchain).
-          export CLANG_BIN="/opt/unixnu-linux/llvm/bin/"
+          # Run 38: the source-built LLVM prefix (/opt/unixnu-linux/llvm/bin) has the
+          # clang tools only — NO lld-link, and EDK II's CLANGPDB toolchain needs all
+          # four (clang, lld-link, llvm-lib, llvm-rc; validate_clang_bin also checks
+          # the clang/lld-link majors match). The apt packages in the install step
+          # (clang lld llvm) ship all four at /usr/bin with one LLVM version, so
+          # assemble a slash-terminated prefix of symlinks for CLANG_BIN.
+          EDK2_BIN="$HOME/edk2-clangbin"
+          mkdir -p "$EDK2_BIN"
+          for tool_name in clang lld-link llvm-lib llvm-rc; do
+            tool_path="$(command -v "$tool_name")"
+            if [ -z "$tool_path" ]; then
+              echo "FATAL: $tool_name not in PATH (apt clang/lld/llvm missing?)" >&2
+              exit 1
+            fi
+            ln -sf "$tool_path" "$EDK2_BIN/$tool_name"
+          done
+          ls -la "$EDK2_BIN"
+          export CLANG_BIN="$EDK2_BIN/"
           export UNIXNU_UEFI="$GITHUB_WORKSPACE/checkouts/uefi-iceland"
           export UNIXNU_DARWIN_TRIPLE_OVERRIDE="arm64e-apple-ios27.0"
           export UNIXNU_SDK_VERSION_OVERRIDE="27.0"
-          # package builds the UniXNU DXE drivers (the EDK II package/ tree of the
-          # assembled build tree); firmware compiles the Mu-Silicium checkout into
-          # SILICIUM_UEFI.fd (3 MiB, [uefi_fd] base 0xC6900000) — it initializes the
-          # 4 board submodules (Common/Mu, Mu_OEM_Sample, Silicium-ACPI, openssl)
-          # itself and builds EDK2 BaseTools with make.
-          ./unixnu build package firmware -D ../UniXNU-iceland
+          # firmware compiles the Mu-Silicium checkout into SILICIUM_UEFI.fd
+          # (3 MiB, [uefi_fd] base 0xC6900000) — it initializes the 4 board
+          # submodules (Common/Mu, Mu_OEM_Sample, Silicium-ACPI, openssl) itself
+          # and builds EDK2 BaseTools with make. The package step is NOT needed:
+          # firmware.build consumes the {tree}/package source tree, not its build
+          # output (Run 38 died at CLANGPDB preflight before this was exercised).
+          ./unixnu build firmware -D ../UniXNU-iceland
           # firmware.fd_path: <uefi>/Build/icelandPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd
           # (board.toml [firmware] fd template formats {target}=DEBUG; firmware.build
           # asserts the volume is exactly [uefi_fd] size 0x300000 before returning.)
