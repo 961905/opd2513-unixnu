@@ -667,6 +667,24 @@ jobs:
           rustup target add aarch64-apple-darwin --toolchain "$DEFAULT_TC"
           rustup component list --installed --toolchain "$DEFAULT_TC" | head -8
 
+      # build-native-metal-plugin.py resolves its source via _default_source():
+      # $NATIVE_METAL_DIR wins over tree/drivers/NativeMetal, so no tree surgery
+      # is needed (the iceland board.toml [components] include list does not pull
+      # the NativeMetal component — same reason as Adreno740 on the kernel side).
+      # The a840-capable source is Weizhan's iceland/a840-main fork pinned at
+      # 5620c196: chip id 0x44050a01 matches the OPD2513 live.dts value verified
+      # in zhangxucheng018/UniXNU-opd2511 package/adreno840/IcelandGpuBoard.h,
+      # whereas qqraise's 7b8620c+nm-a840 patch chain hardcodes 0x44050a31
+      # (Mesa freedreno_devices.py guess — wrong for this device).
+      - name: Checkout NativeMetal (iceland a840-main fork)
+        run: |
+          set -e
+          git -c http.version=HTTP/1.1 clone --no-tags \
+            "https://github.com/zhangxucheng018/NativeMetal.git" "$RUNNER_TEMP/NativeMetal"
+          git -C "$RUNNER_TEMP/NativeMetal" checkout --detach 5620c1960cfd2d2fb6588a87cbf409ea61e52134
+          grep -m1 "0x44050a01" "$RUNNER_TEMP/NativeMetal/schema/rust/src/resource.rs"
+          echo "NATIVE_METAL_DIR=$RUNNER_TEMP/NativeMetal" >> "$GITHUB_ENV"
+
       - name: Checkout UniXNU framework
         run: |
           git -c http.version=HTTP/1.1 clone --depth 1 \
