@@ -646,6 +646,26 @@ jobs:
           command -v glslangValidator
           mformat --version 2>&1 | head -1 || true
           ipsw version 2>&1 | head -1 || true
+          # build-native-metal-plugin.py host checks (Run 64 attempt 2):
+          # rust_src: the resolved toolchain (1.98.0 preferred, -Z build-std needs
+          # rust-src) must have rust-src among its INSTALLED components, and
+          # llvm_objcopy is probed only at the brew llvm prefix.
+          brew install llvm
+          echo "$(brew --prefix)/opt/llvm/bin" >> "$GITHUB_PATH"
+          command -v "$(brew --prefix)/opt/llvm/bin/llvm-objcopy"
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.98.0
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+          export PATH="$HOME/.cargo/bin:$PATH"
+          DEFAULT_TC="$(rustup toolchain list | grep -E '^1\.98\.0' | head -1 | awk '{print $1}')"
+          if [ -z "$DEFAULT_TC" ]; then
+            rustup toolchain install 1.98.0 --profile minimal
+            DEFAULT_TC=1.98.0
+          fi
+          rustup component add rust-src --toolchain "$DEFAULT_TC"
+          rustup target add aarch64-apple-darwin --toolchain "$DEFAULT_TC"
+          rustup component list --installed --toolchain "$DEFAULT_TC" | head -8
 
       - name: Checkout UniXNU framework
         run: |
