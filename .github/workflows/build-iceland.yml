@@ -376,6 +376,15 @@ jobs:
             "https://github.com/UniXNU/uefi-iceland" "$GITHUB_WORKSPACE/checkouts/uefi-iceland"
           ls "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Resources/Scripts/mkbootimg.py"
           ls "$GITHUB_WORKSPACE/checkouts/uefi-iceland/BootShim/BootShim.S"
+          # Upstream icelandPkg declares a 16 GB LPDDR5X map (High_RAM top 0xBFFDA0000,
+          # commit 4972f097). This unit is the 12 GB SKU (physical DDR top 0xB00000000):
+          # DXE pool pages allocated above the real top take a second-level translation
+          # fault in ArmCpuDxe (data abort DFSC 0x06, on-device 2027-01-01). Replays
+          # Weizhan-dtx/UniXNU-iceland-12g's verified 12 GB map (High_RAM 0x8C0000000 +
+          # 9 GiB minus the 2 MiB firmware tail) onto the 4972f097 baseline.
+          git -C "$GITHUB_WORKSPACE/checkouts/uefi-iceland" apply \
+            "$GITHUB_WORKSPACE/self/ci-overrides/patches/uefi-iceland-12gb.patch"
+          grep -n 'High_RAM' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Library/MemoryMapLib/MemoryMapLib.c"
 
       - name: Build firmware and pack boot.img
         run: |
@@ -420,6 +429,15 @@ jobs:
           # -O dtb, include_dirs soc:dts). No payload step here yet, so replay that
           # exact invocation for the boot image's appended tree.
           DTS_DIR="$GITHUB_WORKSPACE/checkouts/UniXNU-iceland"
+          # The device tree must advertise the 12 GB unit's real window (high bank
+          # 0x8C0000000 + 9 GiB, top 0xB00000000), not zhang's 16 GB span — the ADT
+          # handoff and the kernel's physical memory both come from this node.
+          # Same value the uefi-iceland-12gb.patch encodes for the firmware map.
+          # Single-line regex replacement: node name + reg literal are stable upstream.
+          sed -i.bak 's|memory@886000000 {|memory@8c0000000 {|' "$DTS_DIR/dts/iceland.dts"
+          sed -i.bak 's|reg = <0x08 0x86000000 0x03 0x6a600000>;|reg = <0x08 0xc0000000 0x02 0x40000000>;|' "$DTS_DIR/dts/iceland.dts"
+          rm -f "$DTS_DIR/dts/iceland.dts.bak"
+          grep -A2 'memory@' "$DTS_DIR/dts/iceland.dts" | head -5
           mkdir -p "$UNIXNU_OUT/iceland/macos-27.3-26C5035r/iceland_macos/device-tree"
           dtc -I dts -O dtb \
             -i "$GITHUB_WORKSPACE/checkouts/UniXNU-sm8850-common/dts" \

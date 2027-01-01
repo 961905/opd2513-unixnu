@@ -1,0 +1,45 @@
+diff --git a/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c b/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c
+index 166ee09..2ef6167 100644
+--- a/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c
++++ b/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c
+@@ -203,7 +203,7 @@ PublishEmbeddedPayload (
+   InMappedRam =
+     ((HdrAddr >= 0x82800000ULL) && (HdrAddr < 0x8AA00000ULL)) ||
+     ((HdrAddr >= 0xB00F0000ULL) && (HdrAddr < 0xD7800000ULL)) ||
+-    ((HdrAddr >= 0x8C0000000ULL) && (HdrAddr < 0xBC0000000ULL));
++    ((HdrAddr >= 0x8C0000000ULL) && (HdrAddr < 0xAFFDBF000ULL));
+   if (!InMappedRam) {
+     DEBUG ((EFI_D_WARN, "OPD2513PAYLOAD: trailer addr outside mapped RAM, skipping\n"));
+     return;
+diff --git a/Platforms/OnePlus/icelandPkg/Library/MemoryMapLib/MemoryMapLib.c b/Platforms/OnePlus/icelandPkg/Library/MemoryMapLib/MemoryMapLib.c
+index 8087bd5..567f60e 100644
+--- a/Platforms/OnePlus/icelandPkg/Library/MemoryMapLib/MemoryMapLib.c
++++ b/Platforms/OnePlus/icelandPkg/Library/MemoryMapLib/MemoryMapLib.c
+@@ -1,7 +1,7 @@
+ #include <Library/MemoryMapLib.h>
+ 
+ /*
+- * OnePlus Pad 3 Pro (OPD2513 / OP6547L1, SM8850P / canoe, 16 GB RAM).
++ * OnePlus Pad 3 Pro (OPD2513 / OP6547L1, SM8850P / canoe, 12 GB RAM).
+  *
+  * Every DDR reserved region below is verified against the live OPD2513 FDT dump:
+  *   evidence/phase0/live.dts & evidence/phase0/iomem.txt (2026-12-01).
+@@ -48,13 +48,13 @@ gMemoryDescriptor[] = {
+   {"Display_Reserved",   0xFC800000, 0x02B00000, AddMem, MEM_RES, SYS_MEM_CAP, Reserv, WRITE_THROUGH_XN},
+   {"LLCC_LPI",           0xFF800000, 0x00800000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN},
+ 
+-  // High DDR Regions (64-bit, verified against OPD2513 iomem.txt & live.dts, 16 GB LPDDR5X)
+-  // 0x880000000..0x885FFFFFF (96 MiB) is lcp_dare_region; 0x886000000..0x8AF6FCFFF is clean System RAM (662.9 MiB)
++  // High DDR Regions (12 GB unit): clean System RAM 0x886000000..0x8AF6FCFFF (662.9 MiB),
++  // 0x8B0000000..0x8B64FFFFF (101 MiB), 0x8C0000000..0xAFFDBEFFF (9 GiB minus 2 MiB).
++  // Physical DDR top is 0xB00000000; the 16 GB tail 0xAFFDBF000..0xBFFDBF000 does not exist
++  // on this unit, so leave it unallocated (DXE pool pages above the top would fault).
+   {"High_RAM_Low1",      0x886000000ULL, 0x0296F0000ULL, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},
+-  // 0x8B0000000..0x8B64FFFFF is clean System RAM (101 MiB)
+   {"High_RAM_Low2",      0x8B0000000ULL, 0x006500000ULL, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},
+-  // 0x8C0000000..0xBFFDA0000 (13309.6 MiB, leaves 124 KiB margin below 0xBFFDBF000 firmware reserve)
+-  {"High_RAM",           0x8C0000000ULL, 0x33FDA0000ULL, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},
++  {"High_RAM",           0x8C0000000ULL, 0x23FDBF000ULL, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},
+ 
+   // Other Memory Regions
+   {"IMEM_Cookie_Base",   0x14680000, 0x00001000, AddDev, MMAP_IO, INITIALIZED, Conv,   NS_DEVICE},
