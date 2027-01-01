@@ -1,5 +1,5 @@
 diff --git a/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c b/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c
-index 166ee09..fea4251 100644
+index 166ee09..ac2fa79 100644
 --- a/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c
 +++ b/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c
 @@ -102,6 +102,55 @@ STATIC UINT64   mTotalBlocks = 0;
@@ -58,6 +58,15 @@ index 166ee09..fea4251 100644
  
  /* Embedded FAT payload published as read-only BlockIo when appended after SILICIUM_UEFI.fd */
  #define OPD2513_PAYLOAD_COOKIE_ADDR 0xC6C00000ULL
+@@ -1217,7 +1266,7 @@ Opd2513UfsLogEntry (
+   EFI_STATUS  Status;
+   UINT64      TotalBlocks;
+   UINT32      BlockSize;
+-  BOOLEAN     WriteOk;
++  BOOLEAN     WriteOk __attribute__((unused)); /* v4 isolation: set, read only under #if */
+ 
+   /* Probe Qualcomm Gunyah EL2 Hardware Watchdog SMC availability */
+   mHwWdtStatus = GunyahWdtSmc (GH_WDT_STATUS, 0, 0);
 @@ -1384,17 +1433,32 @@ Opd2513UfsLogEntry (
      );
  
