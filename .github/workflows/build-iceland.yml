@@ -360,6 +360,27 @@ jobs:
           ./unixnu defconfig iceland_macos_defconfig -D ../UniXNU-iceland
           ./unixnu fetch
           ./unixnu tree -D ../UniXNU-iceland
+          # The iceland board include list does not pull the Adreno740 git component,
+          # so tree/drivers/Adreno740 is an empty mkdir'd dir. Populate it from the
+          # framework checkout's submodule BEFORE the kernel build so the kernel
+          # record (kernel.json adreno_abi_sha256) is consistent with the
+          # payload job, which populates the same dir and re-runs the ABI gate
+          # (Run 63 attempt 2: gate failed with record None vs header present).
+          kernel_tree_adreno="$GITHUB_WORKSPACE/out/iceland/macos-27.3-26C5035r/iceland_macos/tree/drivers/Adreno740"
+          if [ ! -f "$kernel_tree_adreno/NativeAdrenoABI.h" ]; then
+            fw_adreno="$GITHUB_WORKSPACE/checkouts/UniXNU/drivers/Adreno740"
+            if [ -f "$fw_adreno/NativeAdrenoABI.h" ]; then
+              rm -rf "$kernel_tree_adreno"
+              cp -R "$fw_adreno" "$kernel_tree_adreno"
+              echo "Populated tree/drivers/Adreno740 from the framework submodule (build side)"
+            else
+              echo "WARNING: framework submodule drivers/Adreno740 empty — cloning UniXNU/Adreno740.git" >&2
+              rm -rf "$kernel_tree_adreno"
+              git -c http.version=HTTP/1.1 clone --depth 1 \
+                "https://github.com/UniXNU/Adreno740.git" "$kernel_tree_adreno"
+            fi
+            ls "$kernel_tree_adreno" | head -5
+          fi
           ./unixnu build kernel -D ../UniXNU-iceland
 
       # Boot-image packaging in CI (user directive: 编译成boot应该在actions完成).
@@ -531,7 +552,11 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/artifacts-kernel"
           target="$GITHUB_WORKSPACE/out/iceland/macos-27.3-26C5035r/iceland_macos"
           cp "$target/kernel/kernel.macho" "$GITHUB_WORKSPACE/artifacts-kernel/"
-          cp "$target/kernel/kernel.macho.json" "$GITHUB_WORKSPACE/artifacts-kernel/" 2>/dev/null || true
+          # kernel.py writes the record via output.with_suffix('.json') — that is
+          # kernel.json (suffix REPLACED), never "kernel.macho.json" (Run 63: the
+          # wrong name silently failed via `|| true` and the payload ABI gate
+          # then ran with an empty record).
+          cp "$target/kernel/kernel.json" "$GITHUB_WORKSPACE/artifacts-kernel/"
           mkdir -p "$GITHUB_WORKSPACE/artifacts-kernel/Adreno740"
           # kernel.macho is the deliverable; the ABI header only matters when the
           # soc tree actually produced it (baseline-link builds may stop before
@@ -741,7 +766,7 @@ jobs:
           target="$UNIXNU_OUT/iceland/macos-27.3-26C5035r/iceland_macos"
           mkdir -p "$target/kernel"
           cp "$GITHUB_WORKSPACE/handoff/kernel/kernel.macho" "$target/kernel/"
-          cp "$GITHUB_WORKSPACE/handoff/kernel/kernel.macho.json" "$target/kernel/" 2>/dev/null || true
+          cp "$GITHUB_WORKSPACE/handoff/kernel/kernel.json" "$target/kernel/"
           # The Adreno ABI header of the tree that built the kernel: payload.build's
           # require_adreno_abi hashes the current tree's header — overwrite it with the
           # recorded one so a soc repo drift between jobs cannot fail the check. The
