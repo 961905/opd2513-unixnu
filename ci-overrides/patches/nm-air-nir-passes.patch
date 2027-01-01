@@ -1,0 +1,11 @@
+diff --git a/cpp/air-to-nir/src/ir3_pipeline.cpp b/cpp/air-to-nir/src/ir3_pipeline.cpp
+--- a/cpp/air-to-nir/src/ir3_pipeline.cpp
++++ b/cpp/air-to-nir/src/ir3_pipeline.cpp
+@@ -495,7 +495,6 @@
+     mark_readonly_global_loads(nir);
+     nir_lower_global_vars_to_local(nir);
+     nir_opt_deref(nir);
+-    nir_lower_small_const_arrays(nir, 16);
+     nir_opt_find_array_copies(nir);
+     nir_opt_copy_prop_vars(nir);
+     nir_opt_dead_write_vars(nir);

@@ -732,6 +732,17 @@ jobs:
           git -C "$RUNNER_TEMP/NativeMetal" apply \
             "$GITHUB_WORKSPACE/self/ci-overrides/patches/nm-exceptions-guard.patch"
           grep -n '__EXCEPTIONS' "$RUNNER_TEMP/NativeMetal/cpp/pm4-a740/src/emitter.cpp"
+          # Run 71 verdict: emitter.cpp compiles now, but the fork's
+          # air-to-nir/src/ir3_pipeline.cpp:498 calls
+          # nir_lower_small_const_arrays() — a pass that does not exist in
+          # the mesa tree CI builds against (upstream 7b8620c's
+          # run_frontend_nir_passes has no such call; the fork added it for
+          # A8XX in fded3fc). Drop the call to match the upstream pass
+          # sequence (CI compiles from a fresh checkout each run, so there
+          # is no cache-collision concern from skipping the pass).
+          git -C "$RUNNER_TEMP/NativeMetal" apply \
+            "$GITHUB_WORKSPACE/self/ci-overrides/patches/nm-air-nir-passes.patch"
+          ! grep -n 'nir_lower_small_const_arrays' "$RUNNER_TEMP/NativeMetal/cpp/air-to-nir/src/ir3_pipeline.cpp"
           echo "NATIVE_METAL_DIR=$RUNNER_TEMP/NativeMetal" >> "$GITHUB_ENV"
 
       - name: Checkout UniXNU-sm8850-common (community reconstruction)
