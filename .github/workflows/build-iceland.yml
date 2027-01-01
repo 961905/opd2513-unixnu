@@ -695,11 +695,14 @@ jobs:
           set -e
           cd "$GITHUB_WORKSPACE/checkouts/UniXNU"
           export UNIXNU_OUT="$GITHUB_WORKSPACE/out"
-          # Downloads the IPSW, decrypts AEA members (macOS: /usr/bin/aea + ipsw),
-          # caches plain DMGs under out/ipsw.
-          ./unixnu ipsw -D ../UniXNU-iceland
-          OS_DMG="$(ls -S "$UNIXNU_OUT"/ipsw/*.dmg 2>/dev/null | head -1)"
-          [ -n "$OS_DMG" ] || { echo "FATAL: no decrypted OS dmg in out/ipsw" >&2; ls -la "$UNIXNU_OUT/ipsw"; exit 1; }
+          # OS.dmg via the framework's own Ipsw (HTTP-range + BuildManifest
+          # identity + sha256 pins), then AEA decryption (/usr/bin/aea + ipsw
+          # key fetch). `./unixnu ipsw` needs an action argument and `ipsw
+          # fetch` pulls only small profile components, never OS.dmg — hence
+          # the helper.
+          OS_DMG="$(python3 "$GITHUB_WORKSPACE/self/ci-overrides/scripts/extract-os-dmg.py" \
+            "$GITHUB_WORKSPACE/checkouts/UniXNU" "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland" "$UNIXNU_OUT")"
+          [ -n "$OS_DMG" ] && [ -f "$OS_DMG" ] || { echo "FATAL: no decrypted OS dmg" >&2; ls -la "$UNIXNU_OUT/ipsw" 2>/dev/null; exit 1; }
           ls -la "$OS_DMG"
           target="$UNIXNU_OUT/iceland/macos-27.3-26C5035r/iceland_macos"
           mkdir -p "$target/runtime"
