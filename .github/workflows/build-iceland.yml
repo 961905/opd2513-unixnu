@@ -690,6 +690,26 @@ jobs:
       # in zhangxucheng018/UniXNU-opd2511 package/adreno840/IcelandGpuBoard.h,
       # whereas qqraise's 7b8620c+nm-a840 patch chain hardcodes 0x44050a31
       # (Mesa freedreno_devices.py guess — wrong for this device).
+      # NOTE: kept AFTER "Checkout CI overrides repo (self)" — the guard patch
+      # lives there and Run 70 died on the missing file when this step ran first.
+
+      - name: Checkout UniXNU framework
+        run: |
+          git -c http.version=HTTP/1.1 clone --depth 1 \
+            "https://github.com/UniXNU/UniXNU" "$GITHUB_WORKSPACE/checkouts/UniXNU"
+
+      - name: Checkout UniXNU-iceland device repo
+        run: |
+          REF="${{ inputs.device_ref || 'main' }}"
+          git -c http.version=HTTP/1.1 clone \
+            "https://github.com/zhangxucheng018/UniXNU-iceland" "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland"
+          git -C "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland" checkout "$REF"
+
+      - name: Checkout CI overrides repo (self) for adapted patches
+        uses: actions/checkout@v4
+        with:
+          path: self
+
       - name: Checkout NativeMetal (iceland a840-main fork)
         run: |
           set -e
@@ -713,23 +733,6 @@ jobs:
             "$GITHUB_WORKSPACE/self/ci-overrides/patches/nm-exceptions-guard.patch"
           grep -n '__EXCEPTIONS' "$RUNNER_TEMP/NativeMetal/cpp/pm4-a740/src/emitter.cpp"
           echo "NATIVE_METAL_DIR=$RUNNER_TEMP/NativeMetal" >> "$GITHUB_ENV"
-
-      - name: Checkout UniXNU framework
-        run: |
-          git -c http.version=HTTP/1.1 clone --depth 1 \
-            "https://github.com/UniXNU/UniXNU" "$GITHUB_WORKSPACE/checkouts/UniXNU"
-
-      - name: Checkout UniXNU-iceland device repo
-        run: |
-          REF="${{ inputs.device_ref || 'main' }}"
-          git -c http.version=HTTP/1.1 clone \
-            "https://github.com/zhangxucheng018/UniXNU-iceland" "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland"
-          git -C "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland" checkout "$REF"
-
-      - name: Checkout CI overrides repo (self) for adapted patches
-        uses: actions/checkout@v4
-        with:
-          path: self
 
       - name: Checkout UniXNU-sm8850-common (community reconstruction)
         run: |
