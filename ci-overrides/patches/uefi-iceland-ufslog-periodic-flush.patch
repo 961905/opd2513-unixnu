@@ -1,8 +1,8 @@
 diff --git a/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c b/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c
-index 166ee09..44cb6aa 100644
+index 166ee09..3f3a597 100644
 --- a/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c
 +++ b/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c
-@@ -102,6 +102,36 @@ STATIC UINT64   mTotalBlocks = 0;
+@@ -102,6 +102,51 @@ STATIC UINT64   mTotalBlocks = 0;
  STATIC UINT32   mBlockSize = 0;
  STATIC EFI_EVENT mWdtTimerEvent __attribute__((unused)) = NULL;
  STATIC EFI_EVENT mEbsEvent __attribute__((unused)) = NULL;
@@ -16,6 +16,20 @@ index 166ee09..44cb6aa 100644
 +#define OPD2513_FLUSH_PERIOD_S  2
 +
 +STATIC BOOLEAN FlushLogNow (IN CONST CHAR8 *Tag, IN BOOLEAN UseOwnListNow);
++
++/* Stage-4 helper: flush once right now from the entry point context. Each
++   checkpoint's tag lands in the rawdump header, so the on-device log shows
++   exactly how far the driver got before the next DXE dispatch died. */
++STATIC
++VOID
++FlushEntryCheckpoint (
++  IN CONST CHAR8  *Tag
++  )
++{
++  if (mGptRawdumpVerified) {
++    (VOID)FlushLogNow (Tag, FALSE);
++  }
++}
 +
 +STATIC
 +VOID
@@ -34,12 +48,13 @@ index 166ee09..44cb6aa 100644
 +  mFlushCount++;
 +  CHAR8  Tag[32];
 +  AsciiSPrint (Tag, sizeof (Tag), "uefi-perf-%03u", (UINT32)mFlushCount);
++  DEBUG ((EFI_D_WARN, "OPD2513UFSLOG: periodic flush #%u\n", (UINT32)mFlushCount));
 +  (VOID)FlushLogNow (Tag, FALSE); /* keep ABL's UTRL list active, restore on return */
 +}
  
  /* Embedded FAT payload published as read-only BlockIo when appended after SILICIUM_UEFI.fd */
  #define OPD2513_PAYLOAD_COOKIE_ADDR 0xC6C00000ULL
-@@ -1443,6 +1473,16 @@ Opd2513UfsLogEntry (
+@@ -1443,6 +1488,21 @@ Opd2513UfsLogEntry (
                   &gEfiEventExitBootServicesGuid,
                   &mEbsEvent
                   );
@@ -48,10 +63,15 @@ index 166ee09..44cb6aa 100644
 +     failed but the probe later succeeds (or never succeeds), we still want the
 +     exception dump of a late crash on UFS — FlushLogNow re-verifies state. */
 +  if (!EFI_ERROR (gBS->CreateEvent (EVT_TIMER | EVT_NOTIFY_SIGNAL, TPL_CALLBACK, OnPeriodicFlush, NULL, &mFlushTimerEvent))) {
-+    if (!EFI_ERROR (gBS->SetTimer (mFlushTimerEvent, TimerPeriodic, (UINT64)OPD2513_FLUSH_PERIOD_S * 10000000ULL))) {
-+      DEBUG ((EFI_D_WARN, "OPD2513UFSLOG: periodic log flush armed (%us, WriteOk=%u)\n", OPD2513_FLUSH_PERIOD_S, WriteOk));
++    if (!EFI_ERROR (gBS->SetTimer (mFlushTimerEvent, TimerPeriodic, 5000000ULL))) { /* 500 ms */
++      DEBUG ((EFI_D_WARN, "OPD2513UFSLOG: periodic log flush armed (500ms, WriteOk=%u)\n", WriteOk));
 +    }
 +  }
++  /* Checkpoint flush: everything up to here (driver probed, GPT verified, all
++     timers armed) is persisted before the DXE dispatcher runs the next driver.
++     The rawdump header tag tells us this point was reached; anything missing
++     from the saved log died after this line. */
++  FlushEntryCheckpoint ("uefi-ckpt-entry-end");
 +  if (WriteOk) {
      if (!EFI_ERROR (gBS->CreateEvent (EVT_TIMER | EVT_NOTIFY_SIGNAL, TPL_CALLBACK, OnBdsWatchdogTimeout, NULL, &mWdtTimerEvent))) {
        /* 25 seconds (in 100ns ticks) fallback watchdog if BDS/DarwinBoot stalls before ExitBootServices */
