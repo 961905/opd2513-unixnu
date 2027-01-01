@@ -33,6 +33,15 @@ new_sdk = "'UNIXNU_SDK_VERSION': os.environ.get('UNIXNU_SDK_VERSION_OVERRIDE', '
 old_triple = "'DARWIN_TRIPLE': 'arm64-apple-ios17.0'"
 new_triple = "'DARWIN_TRIPLE': os.environ.get('UNIXNU_DARWIN_TRIPLE_OVERRIDE', 'arm64-apple-ios17.0')"
 
+# Upstream 2026-12+ linux_env() derives both values natively from the board
+# profile: arch/version come from UNIXNU_XNU_ARCH / UNIXNU_IOS_VERSION (filled
+# from os.ios_version=27.0 and the arm64e arch profile), and arm64e additionally
+# gets -fptrauth-function-pointer-type-discrimination via CROSS_EXTRA_FLAGS.
+# Accept that form unchanged — no patching needed.
+if "env.get('UNIXNU_XNU_ARCH'" in s and "env.get('UNIXNU_IOS_VERSION'" in s:
+    print("kernel.py: upstream derives DARWIN_TRIPLE/SDK from the board profile — override patch not needed")
+    sys.exit(0)
+
 if old_sdk not in s or old_triple not in s:
     if new_sdk in s and new_triple in s:
         print("kernel.py already reads the target overrides from the environment")

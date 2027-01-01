@@ -258,7 +258,7 @@ index 166ee09..0fec267 100644
  
    return EFI_SUCCESS;
 diff --git a/Platforms/OnePlus/icelandPkg/Include/APRIORI.inc b/Platforms/OnePlus/icelandPkg/Include/APRIORI.inc
-index 6eb684e..374d5a2 100644
+index 6eb684e..d5b057f 100644
 --- a/Platforms/OnePlus/icelandPkg/Include/APRIORI.inc
 +++ b/Platforms/OnePlus/icelandPkg/Include/APRIORI.inc
 @@ -10,6 +10,12 @@ APRIORI DXE {
@@ -274,13 +274,14 @@ index 6eb684e..374d5a2 100644
    INF MdeModulePkg/Universal/ResetSystemRuntimeDxe/ResetSystemRuntimeDxe.inf
  
    INF MdeModulePkg/Universal/Disk/DiskIoDxe/DiskIoDxe.inf
-@@ -34,9 +40,14 @@ APRIORI DXE {
+@@ -34,9 +40,15 @@ APRIORI DXE {
    INF MdeModulePkg/Universal/Console/ConSplitterDxe/ConSplitterDxe.inf
    INF MdeModulePkg/Universal/Console/GraphicsConsoleDxe/GraphicsConsoleDxe.inf
  
 +!if $(OPD2513_V6_BISECT) == 1
-+  INF UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.inf
-+  INF UniXNUPkg/Driver/AdvancedLogDxe/AdvancedLogDxe.inf
++  /* v8 extreme bisect: none of the four UniXNU drivers is in the FV (iceland.fdf),
++     so none goes here either — a dangling APRIORI GUID dispatches nothing and only
++     muddies the experiment. UfsLog above is the single UniXNU-side driver left. */
 +!endif
 +!if $(OPD2513_V6_BISECT) == 0
    INF UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.inf
