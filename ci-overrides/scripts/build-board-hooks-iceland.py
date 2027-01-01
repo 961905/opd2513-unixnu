@@ -82,6 +82,7 @@ toolchain) verifies every hook symbol is really defined before the archive
 is declared good.
 """
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -119,11 +120,14 @@ HOOKS = [
     # RamBlock 847e7207 sheng-UFS multi-run read fast path.
     'native_ufs_store_readv',
     # OSKext.cpo PGO-instrumented-kext runtime (never exercised here).
-    '___llvm_profile_get_size_for_buffer_internal',
-    '___llvm_profile_write_buffer_internal',
+    # ld's diagnostic prints the Mach-O name (3 underscores = C identifier's
+    # own 2 + the Mach-O prefix); the C identifier has TWO leading underscores.
+    '__llvm_profile_get_size_for_buffer_internal',
+    '__llvm_profile_write_buffer_internal',
 ]
 
-#_nm names keep the Mach-O leading underscore for the two llvm_profile ones.
+#_nm verification compares plain C identifiers (the Mach-O leading underscore
+#_is stripped exactly once in the nm scan below).
 NM_HOOKS = HOOKS
 
 SOURCE = r'''/* Inert board hooks of the iceland bring-up kernel (build-board-hooks-iceland.py).
@@ -233,14 +237,37 @@ check_object(obj.read_bytes(), 'BoardHooks.o')
 
 archive = OUT / 'libBoardHooks.a'
 archive.unlink(missing_ok=True)
-ar = Path(rec['arguments'][0]).parent / 'llvm-ar'
-if not ar.exists():
-    ar = Path(rec['arguments'][0]).parent / 'ar'
+
+# Run 36: the LLVM prefix (/opt/unixnu-linux/llvm/bin, where the kernel recipe's
+# clang lives) installs the clang tools but NO llvm-ar/llvm-nm, and there is no
+# plain `ar` there either (FileNotFoundError was the run's only fatal error — the
+# 17-undefined bootstrap make failure before it is the tolerated compile-records
+# pass). The cctools linker suite IS installed at CommandLineTools/usr (ar and
+# nm among them, cctools-1030.6.3), so resolve in that order, first hit wins.
+tool_dir = Path(rec['arguments'][0]).parent
+CLT = Path('/opt/unixnu-linux/CommandLineTools/usr/bin')
+
+
+def find_tool(kind):
+    for cand in (tool_dir / f'llvm-{kind}', tool_dir / kind, CLT / kind):
+        if cand.exists():
+            return cand
+    whiched = shutil.which(f'llvm-{kind}') or shutil.which(kind)
+    if whiched:
+        return Path(whiched)
+    raise SystemExit(f'no {kind} anywhere (looked in {tool_dir}, {CLT}, PATH)')
+
+
+ar = find_tool('ar')
 subprocess.run([str(ar), 'rcs', str(archive), str(obj)], check=True)
-# nm prints C names with the Mach-O leading underscore.
-nm = Path(rec['arguments'][0]).parent / 'llvm-nm'
-symbols = {line.split()[-1].lstrip('_') for line in
-           subprocess.check_output([str(nm), str(archive)], text=True).splitlines() if line.strip()}
+# nm prints Mach-O symbol names: the C identifier with ONE leading underscore
+# appended (C `foo` -> `_foo`; C `__llvm_profile_get_size_...` ->
+# `___llvm_profile_get_size_...`). Strip exactly that one underscore so the
+# HOOKS entries compare as plain C identifiers.
+nm = find_tool('nm')
+symbols = {tok[1:] if tok.startswith('_') else tok for line in
+           subprocess.check_output([str(nm), str(archive)], text=True).splitlines()
+           if line.strip() and (tok := line.split()[-1])}
 missing = [name for name in NM_HOOKS if name not in symbols]
 if missing:
     raise SystemExit('board hooks archive lacks: ' + ', '.join(missing))
