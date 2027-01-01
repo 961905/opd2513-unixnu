@@ -595,13 +595,16 @@ jobs:
           # bison: turnip's IR3 parser needs >= 3.7; the runner's /usr/bin/bison
           # is Apple's ancient 2.x. brew's keg-only bison must win over the
           # system one in PATH for build-turnip-darwin.py (Run 57).
-          brew install dtc mtools blacktop/tap/ipsw bison
+          brew install dtc mtools blacktop/tap/ipsw bison glslang
           # keg-only: persist into every later step's PATH (each step is a fresh
           # shell), ahead of /usr/bin so build-turnip-darwin.py sees >= 3.7.
           echo "$(brew --prefix)/opt/bison/bin" >> "$GITHUB_PATH"
           export PATH="$(brew --prefix)/opt/bison/bin:$PATH"
           bison --version | head -1
           dtc --version 2>&1 | head -1 || true
+          # glslangValidator: mesa's meson.build hard-requires it at configure
+          # time (Run 59: ERROR Program 'glslangValidator' not found).
+          command -v glslangValidator
           mformat --version 2>&1 | head -1 || true
           ipsw version 2>&1 | head -1 || true
 
