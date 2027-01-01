@@ -751,6 +751,29 @@ jobs:
           # really drifted, in which case require_adreno_abi fails later with the
           # actual mismatch message.
           tree_header="$GITHUB_WORKSPACE/out/iceland/macos-27.3-26C5035r/iceland_macos/tree/drivers/Adreno740/NativeAdrenoABI.h"
+          # The iceland board include list (board.toml [components]) does not pull the
+          # Adreno740 git component, so ./unixnu tree leaves tree/drivers/Adreno740 as a
+          # bare mkdir'd directory — and meson (tu-darwin-abi-dir, Run 60/62) hard-fails
+          # when the include dir does not EXIST with the ABI headers inside. The kernel
+          # side never needed it (build-iceland-adreno840.py locates the framework
+          # checkout's submodule copy as a fallback). Populate the tree dir from the
+          # framework checkout's submodule (fetched by unixnu fetch), pinned to the
+          # components.toml revision the kernel ABI was built from; clone only as a
+          # last-resort fallback.
+          if [ ! -f "$tree_header" ]; then
+            fw_adreno="$GITHUB_WORKSPACE/checkouts/UniXNU/drivers/Adreno740"
+            if [ -f "$fw_adreno/NativeAdrenoABI.h" ]; then
+              mkdir -p "$(dirname "$tree_header")"
+              cp -R "$fw_adreno/." "$(dirname "$tree_header")/"
+              echo "Populated tree/drivers/Adreno740 from the framework submodule"
+            else
+              echo "WARNING: framework submodule drivers/Adreno740 empty — cloning UniXNU/Adreno740.git" >&2
+              rm -rf "$(dirname "$tree_header")"
+              git -c http.version=HTTP/1.1 clone --depth 1 \
+                "https://github.com/UniXNU/Adreno740.git" "$(dirname "$tree_header")"
+            fi
+            ls "$(dirname "$tree_header")" | head -8
+          fi
           if [ -f "$GITHUB_WORKSPACE/handoff/kernel/Adreno740/NativeAdrenoABI.h" ]; then
             cp "$GITHUB_WORKSPACE/handoff/kernel/Adreno740/NativeAdrenoABI.h" "$tree_header"
           else
