@@ -708,10 +708,19 @@ jobs:
           cp "$GITHUB_WORKSPACE/handoff/kernel/kernel.macho.json" "$target/kernel/" 2>/dev/null || true
           # The Adreno ABI header of the tree that built the kernel: payload.build's
           # require_adreno_abi hashes the current tree's header — overwrite it with the
-          # recorded one so a soc repo drift between jobs cannot fail the check.
-          cp "$GITHUB_WORKSPACE/handoff/kernel/Adreno740/NativeAdrenoABI.h" \
-            "$GITHUB_WORKSPACE/out/iceland/macos-27.3-26C5035r/iceland_macos/tree/drivers/Adreno740/NativeAdrenoABI.h"
-          sha256sum "$target/kernel/kernel.macho" "$target/kernel/../tree/drivers/Adreno740/NativeAdrenoABI.h"
+          # recorded one so a soc repo drift between jobs cannot fail the check. The
+          # recorded copy is absent when the kernel build stopped early (baseline-link
+          # failures, Run 52): fall back to this tree's own header — both trees pin the
+          # same soc commit via source-lock, so the hashes agree unless the soc ref
+          # really drifted, in which case require_adreno_abi fails later with the
+          # actual mismatch message.
+          tree_header="$GITHUB_WORKSPACE/out/iceland/macos-27.3-26C5035r/iceland_macos/tree/drivers/Adreno740/NativeAdrenoABI.h"
+          if [ -f "$GITHUB_WORKSPACE/handoff/kernel/Adreno740/NativeAdrenoABI.h" ]; then
+            cp "$GITHUB_WORKSPACE/handoff/kernel/Adreno740/NativeAdrenoABI.h" "$tree_header"
+          else
+            echo "WARNING: handoff NativeAdrenoABI.h absent — keeping the payload tree's own header" >&2
+          fi
+          sha256sum "$target/kernel/kernel.macho" "$tree_header"
 
       # First-install Data seed (macOS-root-only: file owners + hdiutil). The volume
       # UUID must equal CONFIG_XNU_OWNER_DATA_VOLUME_UUID compiled into the kernel
