@@ -46,11 +46,18 @@ def main():
     # Context needs a command namespace; the fields profiles.load/feeds read are
     # command, os, local*, jobs. Real command 'tree' keeps allow_fetch=False: the
     # payload job has already run unixnu fetch, so the SoC module is cached.
+    # load_build_options (upstream 2027-01: unconditionally args.target) touches
+    # the build-option fields too — seed every one it can read so upstream drift
+    # cannot AttributeError the helper again.
     ns = argparse.Namespace(
         command='tree', os=args.os, out=str(out_root), device=str(device),
         jobs=0, local=None, local_module=[],
         local_drivers=None, local_kits=None, local_patches=None,
         local_scripts=None, local_package=None,
+        # build-option fields read by config.load_build_options
+        config=None, target=None, build_config=None, kernel_arg=[],
+        ipsw=None, ramdisk=None, unique_chip_id=None,
+        boot_menu_theme=None, gpu_backend=None,
     )
     ctx = config.Context(ns)
     source = Ipsw(ctx)
