@@ -449,6 +449,20 @@ jobs:
           grep -n 'OPD2513_V6_BISECT              = 1' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/iceland.dsc"
           grep -n 'Opd2513UfsLogDxe' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Include/APRIORI.inc"
           grep -n 'High_RAM' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Library/MemoryMapLib/MemoryMapLib.c"
+          # v10 read-only whole-LUN BlockIo (2027-01-02, Run 66 full-log verdict):
+          # UEFI never crashed — BDS entered at 21 s, console came up, and both
+          # boot attempts failed with "Unable to locate any SimpleFileSystem
+          # handles": SM8850 has no prebuilt QcomPkg UFSDxe.inf, so the firmware
+          # had NO block device and the ESP chain never started. This driver's
+          # UFS path is device-verified (INQUIRY/CAP16/GPT/rawdump round-trip),
+          # so expose its READ(10) wrapper as EFI_BLOCK_IO_PROTOCOL after the
+          # GPT verification; PartitionDxe+FAT then feed BDS the ESP normally.
+          # Read-only: no WriteBlocks callback + the v4 rawdump-bounds write
+          # guard in UfsExecScsi stays active.
+          git -C "$GITHUB_WORKSPACE/checkouts/uefi-iceland" apply \
+            "$GITHUB_WORKSPACE/self/ci-overrides/patches/uefi-iceland-ufslog-v10-blockio.patch"
+          grep -n 'PublishUfsDiskBlockIo' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c"
+          grep -n 'OPD2513UFSDISK: published read-only BlockIo' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c"
 
       - name: Build firmware and pack boot.img
         run: |

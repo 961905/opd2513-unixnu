@@ -1,0 +1,204 @@
+diff --git a/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c b/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c
+--- a/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c
++++ b/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c
+@@ -240,9 +240,188 @@
+                   );
+   DEBUG ((EFI_D_WARN, "OPD2513PAYLOAD: published BlockIo at 0x%llx (%llu MiB) -> %r\n",
+           (UINT64)(UINTN)mPayloadBase, Size >> 20, Status));
++}
++
++/* v10: publish the whole UFS LUN 0 as a read-only EFI_BLOCK_IO_PROTOCOL.
++ *
++ * Run 66 full-log verdict (2027-01-02): UEFI never crashed — Bds entered at
++ * 21 s, GraphicsConsole 3392x2400 came up, the 3 s BdsWait ran, and BDS then
++ * failed both boot attempts with "Unable to locate any SimpleFileSystem
++ * handles". Every other OnePlus board in this tree drives its UFS through a
++ * prebuilt QcomPkg Binaries UFSDxe.inf; SM8850 has no such binary, so the
++ * firmware has no block device at all and the ESP chain
++ * (BlockIo -> PartitionDxe -> FAT -> SimpleFileSystem) never starts.
++ *
++ * This driver already proved the hardware path works: INQUIRY returned
++ * SAMSUNG KLUEG4RHKF-F0H1, READ CAPACITY(16) reported the full geometry,
++ * GPT LBA1/2 parsed cleanly, and the rawdump log round-trips on every boot.
++ * Expose exactly that READ(10) path as BlockIo so PartitionDxe/FAT/BDS pick
++ * it up by normal protocol notification — read-only: the v4+ write guard in
++ * UfsExecScsi still blocks anything outside the rawdump window, and this
++ * protocol exposes no write callback at all. */
++
++/* Forward declaration: UfsReadBlocks is defined further below (SCSI READ(10)
++   wrapper); the BlockIo callbacks here reference it. */
++STATIC
++EFI_STATUS
++UfsReadBlocks (
++  IN  UINT64  Lba,
++  IN  UINT32  Count,
++  OUT VOID    *Dst
++  );
++
++STATIC
++VOID
++PublishUfsDiskBlockIo (
++  VOID
++  );
++
++STATIC OPD2513_RAMDISK_DP mUfsDiskDp = {
++  {
++    { HARDWARE_DEVICE_PATH, HW_VENDOR_DP, { (UINT8)sizeof (VENDOR_DEVICE_PATH), (UINT8)(sizeof (VENDOR_DEVICE_PATH) >> 8) } },
++    { 0x4F504433, 0x2513, 0x4885, { 0xA0, 0x02, 0x55, 0x46, 0x53, 0x44, 0x49, 0x53 } }
++  },
++  { END_DEVICE_PATH_TYPE, END_ENTIRE_DEVICE_PATH_SUBTYPE, { sizeof (EFI_DEVICE_PATH_PROTOCOL), 0 } }
++};
++
++STATIC EFI_BLOCK_IO_PROTOCOL  mUfsBlkIo;
++STATIC EFI_BLOCK_IO_MEDIA     mUfsMedia;
++STATIC EFI_HANDLE             mUfsDiskHandle = NULL;
++
++STATIC EFI_STATUS EFIAPI UfsDiskBlkReset (
++  IN EFI_BLOCK_IO_PROTOCOL  *This,
++  IN BOOLEAN                ExtendedVerification
++  )
++{
++  (VOID)This;
++  (VOID)ExtendedVerification;
++  return EFI_SUCCESS;
++}
++
++STATIC EFI_STATUS EFIAPI UfsDiskBlkRead (
++  IN  EFI_BLOCK_IO_PROTOCOL  *This,
++  IN  UINT32                 MediaId,
++  IN  EFI_LBA                Lba,
++  IN  UINTN                  BufferSize,
++  OUT VOID                   *Buffer
++  )
++{
++  UINT8  *Dst = (UINT8 *)Buffer;
++  UINTN   Remaining;
++
++  if ((Buffer == NULL) || (mBlockSize != UFS_SECTOR_SIZE) || (mTotalBlocks == 0)) {
++    return EFI_INVALID_PARAMETER;
++  }
++  if (MediaId != mUfsMedia.MediaId) {
++    return EFI_MEDIA_CHANGED;
++  }
++  if (BufferSize == 0) {
++    return EFI_SUCCESS;
++  }
++  if ((BufferSize % UFS_SECTOR_SIZE) != 0) {
++    return EFI_BAD_BUFFER_SIZE;
++  }
++  if ((Lba > mUfsMedia.LastBlock) || ((UINT64)(BufferSize / UFS_SECTOR_SIZE) > mUfsMedia.LastBlock - Lba + 1)) {
++    return EFI_INVALID_PARAMETER;
++  }
++
++  /* READ(10) caps the LBA field at 32 bits; the geometry this driver accepts
++     (verified against CAP16: ~122k * 4 KiB blocks) is far below 2^32. */
++  if ((Lba + (BufferSize / UFS_SECTOR_SIZE)) > 0xFFFFFFFFULL) {
++    return EFI_INVALID_PARAMETER;
++  }
++
++  Remaining = BufferSize;
++  while (Remaining > 0) {
++    UINT32 Count = (UINT32)(Remaining / UFS_SECTOR_SIZE);
++    if (Count > MAX_XFER_SECTORS) {
++      Count = MAX_XFER_SECTORS;
++    }
++    EFI_STATUS Status = UfsReadBlocks (Lba, Count, Dst);
++    if (EFI_ERROR (Status)) {
++      return Status;
++    }
++    Lba       += Count;
++    Dst       += (UINTN)Count * UFS_SECTOR_SIZE;
++    Remaining -= (UINTN)Count * UFS_SECTOR_SIZE;
++  }
++  return EFI_SUCCESS;
+ }
+ 
++STATIC EFI_STATUS EFIAPI UfsDiskBlkWrite (
++  IN EFI_BLOCK_IO_PROTOCOL  *This,
++  IN UINT32                 MediaId,
++  IN EFI_LBA                Lba,
++  IN UINTN                  BufferSize,
++  IN VOID                   *Buffer
++  )
++{
++  (VOID)This;
++  (VOID)MediaId;
++  (VOID)Lba;
++  (VOID)BufferSize;
++  (VOID)Buffer;
++  return EFI_WRITE_PROTECTED;
++}
++
++STATIC EFI_STATUS EFIAPI UfsDiskBlkFlush (
++  IN EFI_BLOCK_IO_PROTOCOL  *This
++  )
++{
++  (VOID)This;
++  return EFI_SUCCESS;
++}
++
+ STATIC
++VOID
++PublishUfsDiskBlockIo (
++  VOID
++  )
++{
++  EFI_STATUS  Status;
++
++  if ((mBlockSize != UFS_SECTOR_SIZE) || (mTotalBlocks == 0)) {
++    DEBUG ((EFI_D_ERROR, "OPD2513UFSDISK: geometry not verified (%llu * %u), no BlockIo\n",
++            mTotalBlocks, mBlockSize));
++    return;
++  }
++
++  mUfsMedia.MediaId          = 2;
++  mUfsMedia.RemovableMedia   = FALSE;
++  mUfsMedia.MediaPresent     = TRUE;
++  mUfsMedia.LogicalPartition = FALSE;
++  mUfsMedia.ReadOnly         = TRUE;
++  mUfsMedia.WriteCaching     = FALSE;
++  mUfsMedia.BlockSize        = UFS_SECTOR_SIZE;
++  mUfsMedia.IoAlign          = UFS_SECTOR_SIZE;   /* PRDT chunks are 4 KiB granular */
++  mUfsMedia.LastBlock        = mTotalBlocks - 1;
++
++  mUfsBlkIo.Revision = EFI_BLOCK_IO_PROTOCOL_REVISION;
++  mUfsBlkIo.Media    = &mUfsMedia;
++  mUfsBlkIo.Reset    = UfsDiskBlkReset;
++  mUfsBlkIo.ReadBlocks   = UfsDiskBlkRead;
++  mUfsBlkIo.WriteBlocks  = UfsDiskBlkWrite;
++  mUfsBlkIo.FlushBlocks  = UfsDiskBlkFlush;
++
++  mUfsDiskHandle = NULL;
++  Status = gBS->InstallMultipleProtocolInterfaces (
++                  &mUfsDiskHandle,
++                  &gEfiDevicePathProtocolGuid,
++                  &mUfsDiskDp,
++                  &gEfiBlockIoProtocolGuid,
++                  &mUfsBlkIo,
++                  NULL
++                  );
++  if (EFI_ERROR (Status)) {
++    DEBUG ((EFI_D_ERROR, "OPD2513UFSDISK: BlockIo install failed: %r\n", Status));
++    mUfsDiskHandle = NULL;
++  } else {
++    DEBUG ((EFI_D_WARN, "OPD2513UFSDISK: published read-only BlockIo (%llu MiB, %llu * %u B) -> %r\n",
++            (mTotalBlocks * UFS_SECTOR_SIZE) >> 20, mTotalBlocks, mBlockSize, Status));
++  }
++}
++
++STATIC
+ inline
+ UINT32
+ UfsRd (
+@@ -1406,6 +1585,11 @@
+     }
+   }
+ 
++  /* v10: geometry is verified and the ABL list is restored — publish the whole
++     LUN as a read-only BlockIo. BDS boot options for Internal Storage resolve
++     through PartitionDxe+FAT which only need BlockIo+DevicePath. */
++  PublishUfsDiskBlockIo ();
++
+ #if defined(OPD2513_GUARDIAN_SELFTEST) && (OPD2513_GUARDIAN_SELFTEST == 1)
+   {
+     BOOLEAN  GuardianOk;
