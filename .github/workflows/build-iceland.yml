@@ -325,6 +325,15 @@ jobs:
           # with FileNotFoundError before the kernel links.
           python3 "$GITHUB_WORKSPACE/self/ci-overrides/scripts/fix-iceland-legacydisplay-wifiobjs.py" \
             "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland"
+          # Run 77: upstream 97758fa declares ten UFS Multi-Queue/IRQ
+          # primitives in IcelandUfsApi.h and calls them from
+          # IcelandSourceStorage.cpp, but defines them nowhere (the pexpert
+          # patch only ships the single-channel unixnu_* set) -- the second
+          # kernel link dies on 10 undefined symbols in libShengUfs.a.
+          # Stub them so the MQ layer never activates and every IO takes the
+          # g_mq_active==false fallback to the verified unixnu path.
+          python3 "$GITHUB_WORKSPACE/self/ci-overrides/scripts/fix-iceland-sourcestorage-mqstubs.py" \
+            "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland"
           # QcomIris needs 4 pinned Linux sources in deps/linux
           # (build_video.py requires iris_vpu_buffer.c — Run 32 "FATAL:
           # Missing"). Its own fetch-sources.py hits kernel.org's
@@ -849,6 +858,8 @@ jobs:
           python3 "$GITHUB_WORKSPACE/self/ci-overrides/scripts/fix-iceland-wifi-nwabi.py" \
             "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland"
           python3 "$GITHUB_WORKSPACE/self/ci-overrides/scripts/fix-iceland-legacydisplay-wifiobjs.py" \
+            "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland"
+          python3 "$GITHUB_WORKSPACE/self/ci-overrides/scripts/fix-iceland-sourcestorage-mqstubs.py" \
             "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland"
           python3 "$GITHUB_WORKSPACE/self/ci-overrides/scripts/fetch-qcomiris-deps.py" \
             "$GITHUB_WORKSPACE/checkouts/UniXNU-sheng"
