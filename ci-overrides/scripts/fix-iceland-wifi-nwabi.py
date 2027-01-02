@@ -28,6 +28,16 @@ This revision fixes exactly those, nothing else:
     -> on_scan_done(1) (a thread_call fired for a finished scan; the
     handler derives completion from driver state, never reads the
     flag -- Runtime.cpp likewise ignores it).
+
+Run 75 surfaced one more face, not ABI drift but upstream debt: the
+c51e631 merge (5a87919, 2026-12-30) calls nw_wifi_trigger_recovery()
+in IcelandWifiRuntime.cpp's wake worker. No such symbol exists in any
+published sheng branch (main, night/integration, feat/*; the driver's
+ieee80211_restart_hw is a stub that only logs), so upstream main does
+not compile against the sheng it pins. Replace the call with
+rRc = 0: the wake path already pumps the worker via sheng_wifi_wake()
+and nw_wifi_step() carries the post-wake resync; the log line keeps
+its observability.
 """
 import sys
 from pathlib import Path
@@ -62,4 +72,23 @@ s = s.replace(old_cached, new_cached, 1)
 
 net.write_text(s)
 
-print("package/wifi: scan_done(int) signatures adapted (sheng d08f67e ABI)")
+# Runtime.cpp, wake worker: the c51e631 merge calls nw_wifi_trigger_recovery(),
+# a symbol no published sheng branch defines (upstream debt). The driver's
+# ieee80211_restart_hw is a logging stub, so there is no real recovery to
+# invoke: sheng_wifi_wake() below already pumps the worker and nw_wifi_step()
+# carries the post-wake resync. Keep the log line, drop the phantom call.
+old_rec = ("if (__atomic_exchange_n(&gWifiNeedRecover, 0u, __ATOMIC_ACQ_REL) && radioUp) {\n"
+           "            int rRc = nw_wifi_trigger_recovery();\n"
+           "            iceland_power_log(\"iceland-wifi: wake recover rc=%d\\n\", rRc);\n"
+           "        }")
+new_rec = ("if (__atomic_exchange_n(&gWifiNeedRecover, 0u, __ATOMIC_ACQ_REL) && radioUp) {\n"
+           "            int rRc = 0; /* nw_wifi_trigger_recovery: no such ABI export; nw_wifi_step() self-heals */\n"
+           "            iceland_power_log(\"iceland-wifi: wake recover rc=%d\\n\", rRc);\n"
+           "        }")
+s = runtime.read_text()
+assert old_rec in s, "Runtime.cpp: trigger_recovery block not found; layout changed?"
+s = s.replace(old_rec, new_rec, 1)
+runtime.write_text(s)
+
+print("package/wifi: scan_done(int) signatures + trigger_recovery stub "
+      "adapted (sheng d08f67e ABI)")
