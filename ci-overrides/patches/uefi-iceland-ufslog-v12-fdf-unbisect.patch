@@ -1,0 +1,61 @@
+# v12 (2027-01-02, Run 81 device verdict): the four UniXNU drivers are STILL
+# absent from the FV — the rawdump shows the exact same 35-driver load list as
+# Run 79. Root cause: v9's FDF/APRIORI guards test $(OPD2513_V6_BISECT), but
+# that macro is only defined in the DSC [Defines]; the FDF preprocessor never
+# receives it (empty expansion), so "!if $(OPD2513_V6_BISECT) == 0" is ALWAYS
+# false and "!if ... == 1" is always false too — the guards silently dropped
+# UniXNUDxe/UniXNURamDiskDxe/AdvancedLogDxe/DarwinBoot in every build since v8,
+# independent of any .dsc or .c value. v11 flipping the .dsc to 0 therefore
+# changed nothing on the FDF side (the .c changes did take effect — the
+# unconditional fallback/Guardian arming shows in the log). v12 removes the
+# conditional blocks outright, restoring the upstream unconditional lists.
+
+--- a/Platforms/OnePlus/icelandPkg/iceland.fdf
++++ b/Platforms/OnePlus/icelandPkg/iceland.fdf
+@@ -61,20 +61,14 @@
+ 
+   # UniXNU Core Modules & SM8850P UFS Persistent Log Dumper
+   INF UniXNUPkg/Application/UniXNU/UniXNU.inf
+-!if $(OPD2513_V6_BISECT) == 0
++  # v12: the v8/v9 bisect guards are REMOVED. Run 81 proved $(OPD2513_V6_BISECT)
++  # never reaches the FDF preprocessor (empty -> "!if ... == 0" is always false),
++  # so the four UniXNU drivers were stripped from the FV in EVERY run regardless
++  # of the .dsc value. Back to the upstream unconditional list.
+   INF UniXNUPkg/Driver/UniXNUDxe/UniXNUDxe.inf
+-!endif
+-!if $(OPD2513_V6_BISECT) == 1
+-  # v8 extreme bisect: RamDisk+AdvLog are OUT too — with V6_BISECT=1 the APRIORI
+-  # list keeps ONLY Opd2513UfsLogDxe past the console stack. v7 proved the crash
+-  # survives dropping UniXNUDxe+DarwinBoot, so either RamDisk/AdvLog are guilty
+-  # or the fault is outside the four UniXNU drivers entirely.
+-!endif
+-!if $(OPD2513_V6_BISECT) == 0
+   INF UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.inf
+   INF UniXNUPkg/Driver/AdvancedLogDxe/AdvancedLogDxe.inf
+   INF DarwinBootPkg/Driver/DarwinBoot.inf
+-!endif
+   INF Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.inf
+ 
+   !include QcomPkg/Extra.fdf.inc
+
+--- a/Platforms/OnePlus/icelandPkg/Include/APRIORI.inc
++++ b/Platforms/OnePlus/icelandPkg/Include/APRIORI.inc
+@@ -40,15 +40,11 @@
+   INF MdeModulePkg/Universal/Console/ConSplitterDxe/ConSplitterDxe.inf
+   INF MdeModulePkg/Universal/Console/GraphicsConsoleDxe/GraphicsConsoleDxe.inf
+ 
+-!if $(OPD2513_V6_BISECT) == 1
+-  /* v8 extreme bisect: none of the four UniXNU drivers is in the FV (iceland.fdf),
+-     so none goes here either — a dangling APRIORI GUID dispatches nothing and only
+-     muddies the experiment. UfsLog above is the single UniXNU-side driver left. */
+-!endif
+-!if $(OPD2513_V6_BISECT) == 0
++  # v12: bisect guards removed unconditionally — see iceland.fdf for the Run 81
++  # verdict (the FDF-side $(OPD2513_V6_BISECT) never resolves; every run since v8
++  # silently booted without the four UniXNU drivers).
+   INF UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.inf
+   INF UniXNUPkg/Driver/AdvancedLogDxe/AdvancedLogDxe.inf
+   INF UniXNUPkg/Driver/UniXNUDxe/UniXNUDxe.inf
+   INF DarwinBootPkg/Driver/DarwinBoot.inf
+-!endif
+ }

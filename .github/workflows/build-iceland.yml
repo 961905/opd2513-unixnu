@@ -494,6 +494,21 @@ jobs:
           grep -n 'OPD2513_V6_BISECT              = 0' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/iceland.dsc"
           grep -cn '#if OPD2513_V6_BISECT' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c" && exit 1 || true
           grep -n 'armed UNCONDITIONALLY' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c"
+          # v12 FDF un-bisect (2027-01-02, Run 81 device verdict): the rawdump
+          # showed the SAME 35-driver load list as Run 79 — the four UniXNU
+          # drivers were still missing. Root cause: v9's FDF/APRIORI guards test
+          # $(OPD2513_V6_BISECT), but that macro only exists in the DSC
+          # [Defines]; the FDF preprocessor never receives it (empty expansion),
+          # so "!if ... == 0" is always FALSE and the four INF lines were
+          # dropped in EVERY build since v8, regardless of any .dsc/.c value.
+          # v12 deletes the conditional blocks outright.
+          git -C "$GITHUB_WORKSPACE/checkouts/uefi-iceland" apply \
+            "$GITHUB_WORKSPACE/self/ci-overrides/patches/uefi-iceland-ufslog-v12-fdf-unbisect.patch"
+          grep -n 'INF UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.inf' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/iceland.fdf"
+          grep -n 'INF DarwinBootPkg/Driver/DarwinBoot.inf' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/iceland.fdf"
+          ! grep -n '!if $(OPD2513_V6_BISECT)' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/iceland.fdf" \
+            "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Include/APRIORI.inc"
+          grep -n 'INF DarwinBootPkg/Driver/DarwinBoot.inf' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Include/APRIORI.inc"
 
       - name: Build firmware and pack boot.img
         run: |
