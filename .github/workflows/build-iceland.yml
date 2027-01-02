@@ -319,6 +319,12 @@ jobs:
           # before ./unixnu stages them into the build tree.
           python3 "$GITHUB_WORKSPACE/self/ci-overrides/scripts/fix-iceland-wifi-nwabi.py" \
             "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland"
+          # Run 76: the c51e631 merge's legacy-display builder hard-codes the
+          # deleted IcelandWifiProbe.o in its _move_text_const_to_data_const
+          # list (upstream 97758fa vs cf1ca4e debt) -- archive-11 crashes
+          # with FileNotFoundError before the kernel links.
+          python3 "$GITHUB_WORKSPACE/self/ci-overrides/scripts/fix-iceland-legacydisplay-wifiobjs.py" \
+            "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland"
           # QcomIris needs 4 pinned Linux sources in deps/linux
           # (build_video.py requires iris_vpu_buffer.c — Run 32 "FATAL:
           # Missing"). Its own fetch-sources.py hits kernel.org's
@@ -841,6 +847,8 @@ jobs:
           python3 "$GITHUB_WORKSPACE/self/ci-overrides/builders/untruncate-legacy-display-run.py" \
             "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland"
           python3 "$GITHUB_WORKSPACE/self/ci-overrides/scripts/fix-iceland-wifi-nwabi.py" \
+            "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland"
+          python3 "$GITHUB_WORKSPACE/self/ci-overrides/scripts/fix-iceland-legacydisplay-wifiobjs.py" \
             "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland"
           python3 "$GITHUB_WORKSPACE/self/ci-overrides/scripts/fetch-qcomiris-deps.py" \
             "$GITHUB_WORKSPACE/checkouts/UniXNU-sheng"
