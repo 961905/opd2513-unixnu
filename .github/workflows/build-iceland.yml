@@ -478,6 +478,22 @@ jobs:
             "$GITHUB_WORKSPACE/self/ci-overrides/patches/uefi-iceland-ufslog-v10-blockio.patch"
           grep -n 'PublishUfsDiskBlockIo' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c"
           grep -n 'OPD2513UFSDISK: published read-only BlockIo' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c"
+          # v11 un-bisect (2027-01-02, Run 79 device verdict): v10 worked exactly
+          # as designed — BlockIo published, PartitionDxe parsed all 30 GPT
+          # entries, no crash — but BDS still found ZERO SimpleFileSystem
+          # handles: the OPD2513_V6_BISECT=1 leftover (v8/v9 bisect debt) had
+          # stripped UniXNURamDiskDxe/AdvancedLogDxe/UniXNUDxe/DarwinBoot from
+          # the FV/APRIORI, so the payload.img ramdisk with the ESP never
+          # registered. v11 flips the switch to 0 (the four drivers' own
+          # !if guard covers them) and moves the 40 s fallback + 90 s Guardian
+          # arming OUT of the #if — the automatic Android-recovery loop is
+          # device-critical and must stay armed in every configuration.
+          git -C "$GITHUB_WORKSPACE/checkouts/uefi-iceland" apply \
+            "$GITHUB_WORKSPACE/self/ci-overrides/patches/uefi-iceland-ufslog-v11-unbisect.patch"
+          grep -n 'OPD2513_V6_BISECT  0' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c"
+          grep -n 'OPD2513_V6_BISECT              = 0' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/iceland.dsc"
+          grep -cn '#if OPD2513_V6_BISECT' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c" && exit 1 || true
+          grep -n 'armed UNCONDITIONALLY' "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c"
 
       - name: Build firmware and pack boot.img
         run: |

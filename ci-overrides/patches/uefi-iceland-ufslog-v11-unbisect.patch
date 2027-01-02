@@ -1,0 +1,42 @@
+--- a/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c
++++ b/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c
+@@ -118,7 +118,7 @@
+    v6 also arms a 40 s Core-5 PSCI fallback: if the boot still dies into the
+    ASSERT dead-loop, Core-5 resets the device back to Android automatically —
+    no more manual power-cycle; the rawdump log survives for adb pickup. */
+-#define OPD2513_V6_BISECT  1
++#define OPD2513_V6_BISECT  0 /* v11: bisect debt paid — RamDisk/AdvLog/UniXNUDxe/DarwinBoot back into the FV */
+ /* v9 guardian-only experiment: 1 = skip the ENTIRE UFS probe/write path. The
+    v8 verdict (2027-01-02, 61.3 s fallback-timer channel) proved all four
+    UniXNU payload drivers are innocent AND that the death moved EARLIER than
+@@ -1809,7 +1809,10 @@
+      entry ran to completion. */
+   DEBUG ((EFI_D_WARN, "OPD2513UFSLOG: v4 isolation mode — entry end reached cleanly\n"));
+   /* v7: the heartbeat is armed at the entry TOP (100 ms period) — nothing to do here. */
+-#if OPD2513_V6_BISECT
++  /* v11: the v6 recovery pair is armed UNCONDITIONALLY now — with the four UniXNU
++     drivers back in the FV a new crash window is possible again, and the unattended
++     loop (40 s timer if UEFI lives, 90 s Core-5 Guardian if the CPU dead-loops) is
++     what makes every boot self-terminating back to Android for the rawdump pull. */
+   /* v6: automatic Android recovery. Run 47 (v5) died into the ArmCpuDxe ASSERT
+      dead-loop with zero heartbeats — same +5.5 s data abort as Run 39/40 where
+      UfsLog never even ran. Whatever happens next, make the device come back on
+@@ -1830,7 +1833,6 @@
+   }
+ #endif
+ #endif
+-#endif
+ 
+   return EFI_SUCCESS;
+ }
+--- a/Platforms/OnePlus/icelandPkg/iceland.dsc
++++ b/Platforms/OnePlus/icelandPkg/iceland.dsc
+@@ -27,7 +27,7 @@
+   OPD2513_GUARDIAN_SELFTEST      = 0
+   # v6 bisect: 1 = drop UniXNUDxe+DarwinBoot from APRIORI/FDF + arm 40 s PSCI
+   # auto-recovery (device returns to Android by itself after a crash).
+-  OPD2513_V6_BISECT              = 1
++  OPD2513_V6_BISECT              = 0
+ 
+ !include KaanapaliPkg/KaanapaliPkg.dsc.inc
+ 
