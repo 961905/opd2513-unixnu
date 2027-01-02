@@ -1,0 +1,65 @@
+diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
+--- a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
++++ b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
+@@ -40224,4 +40224,5 @@
+     CFTimeInterval _presentedTime;
+     BOOL _presented;
+     NSMutableArray<MTLDrawablePresentedHandler> *_handlers;
++    os_unfair_lock _lock;
+ }
+@@ -40240,5 +40241,6 @@
+         _drawableID = did;
+         _presentedTime = 0.0;
+         _presented = NO;
++        _lock = OS_UNFAIR_LOCK_INIT;
+     }
+     return self;
+@@ -40252,12 +40253,12 @@
+     if (!block) return;
+     BOOL already = NO;
+-    @synchronized(self) {
+-        if (_presented) {
+-            already = YES;
+-        } else {
+-            if (!_handlers) _handlers = [[NSMutableArray alloc] init];
+-            [_handlers addObject:[block copy]];
+-        }
+-    }
++    os_unfair_lock_lock(&_lock);
++    if (_presented) {
++        already = YES;
++    } else {
++        if (!_handlers) _handlers = [[NSMutableArray alloc] init];
++        [_handlers addObject:[block copy]];
++    }
++    os_unfair_lock_unlock(&_lock);
+     if (already) block(self);
+ }
+@@ -40264,15 +40265,18 @@
+ - (void)present {
+     NSArray<MTLDrawablePresentedHandler> *toRun = nil;
+-    @synchronized(self) {
+-        if (_presented) return;
+-        _presented = YES;
+-        _presentedTime = nm_v2_uptime_sec();
+-        if (_handlers.count > 0) {
+-            toRun = [_handlers copy];
+-            [_handlers removeAllObjects];
+-        }
+-    }
++    os_unfair_lock_lock(&_lock);
++    if (_presented) {
++        os_unfair_lock_unlock(&_lock);
++        return;
++    }
++    _presented = YES;
++    _presentedTime = nm_v2_uptime_sec();
++    if (_handlers.count > 0) {
++        toRun = [_handlers copy];
++        [_handlers removeAllObjects];
++    }
++    os_unfair_lock_unlock(&_lock);
+     for (MTLDrawablePresentedHandler h in toRun) {
+         h(self);
+     }
+ }

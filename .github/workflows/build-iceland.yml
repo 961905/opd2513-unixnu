@@ -743,6 +743,17 @@ jobs:
           git -C "$RUNNER_TEMP/NativeMetal" apply \
             "$GITHUB_WORKSPACE/self/ci-overrides/patches/nm-air-nir-passes.patch"
           ! grep -n 'nir_lower_small_const_arrays' "$RUNNER_TEMP/NativeMetal/cpp/air-to-nir/src/ir3_pipeline.cpp"
+          # Run 72 verdict: everything compiles AND links now, but the
+          # post-link Mach-O audit rejects _objc_sync_* imports in release
+          # builds ('Forbidden @synchronized'). The fork added two real
+          # @synchronized(self) blocks (NMV2SyntheticDrawable
+          # addPresentedHandler/present); upstream has none. Rewrite both to
+          # an os_unfair_lock ivar (a primitive this file already uses
+          # elsewhere) — same semantics, no objc_sync symbols. Syntax-checked
+          # locally under -fsyntax-only (arc, c++20): clean.
+          git -C "$RUNNER_TEMP/NativeMetal" apply \
+            "$GITHUB_WORKSPACE/self/ci-overrides/patches/nm-objc-nosync.patch"
+          ! grep -n '@synchronized(self)' "$RUNNER_TEMP/NativeMetal/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm"
           echo "NATIVE_METAL_DIR=$RUNNER_TEMP/NativeMetal" >> "$GITHUB_ENV"
 
       - name: Checkout UniXNU-sm8850-common (community reconstruction)
