@@ -726,6 +726,19 @@ jobs:
             "https://github.com/zhangxucheng018/UniXNU-iceland" "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland"
           git -C "$GITHUB_WORKSPACE/checkouts/UniXNU-iceland" checkout "$REF"
 
+      # Run 78: board.toml sets panic_screen = true, so build payload runs
+      # patch-xnu-entry-probe.py --panic-screen, which compiles
+      # scripts/xnu-panic-screen.c with -I<uefi>/Silicon/Silicium/
+      # SiliciumPkg/Library/FrameBufferSerialPortLib for Font.h. The ubuntu
+      # build job exports UNIXNU_UEFI for the same reason; the macOS payload
+      # job never checked the tree out, so the probe died with "Panic screen
+      # requires Mu-Silicium FrameBufferSerialPortLib/Font.h".
+      - name: Checkout iceland UEFI tree (panic-screen Font.h)
+        run: |
+          git -c http.version=HTTP/1.1 clone --depth 1 \
+            "https://github.com/UniXNU/uefi-iceland" "$GITHUB_WORKSPACE/checkouts/uefi-iceland"
+          test -f "$GITHUB_WORKSPACE/checkouts/uefi-iceland/Silicon/Silicium/SiliciumPkg/Library/FrameBufferSerialPortLib/Font.h"
+
       - name: Checkout CI overrides repo (self) for adapted patches
         uses: actions/checkout@v4
         with:
@@ -977,6 +990,9 @@ jobs:
           export UNIXNU_OUT="$GITHUB_WORKSPACE/out"
           export UNIXNU_DARWIN_TRIPLE_OVERRIDE="arm64e-apple-ios27.0"
           export UNIXNU_SDK_VERSION_OVERRIDE="27.0"
+          # panic-screen entry probe: xnu-panic-screen.c includes Font.h from
+          # the Mu-Silicium tree (same env the ubuntu build job exports).
+          export UNIXNU_UEFI="$GITHUB_WORKSPACE/checkouts/uefi-iceland"
           # GLASS: the FD and dtb come from the ubuntu job's artifact (12 GB firmware
           # already applied); the payload's own device-tree step recompiles hardware.dtb
           # from the (sed-patched) dts in the tree — copy the artifact dtb only for the
